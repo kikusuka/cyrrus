@@ -284,6 +284,7 @@ async function mockApi(path, opts) {
 
   if (MOCK_STATE === "auth") throw { status: 401, message: S.authTitle };
   if (MOCK_STATE === "offline") throw { offline: true, message: S.offlineTitle };
+  if (MOCK_STATE === "error") throw { status: 500, message: "Internal gateway error (mock)" };
 
   const method = (opts && opts.method) || "GET";
 
@@ -859,6 +860,18 @@ function renderHome() {
   ]);
   table.appendChild(thead);
 
+function handleTableArrowKey(e, row) {
+  if (e.key === "ArrowDown") {
+    e.preventDefault();
+    const next = row.nextElementSibling;
+    if (next) next.focus();
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    const prev = row.previousElementSibling;
+    if (prev) prev.focus();
+  }
+}
+
   const tbody = el("tbody", {});
   for (let i = 0; i < items.length; i++) {
     const s = items[i];
@@ -867,7 +880,10 @@ function renderHome() {
       tabindex: "0",
       "aria-label": "Session " + s.id,
       onClick: () => loadSession(s.id),
-      onKeydown: (e) => { if (e.key === "Enter") loadSession(s.id); },
+      onKeydown: (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); loadSession(s.id); }
+        else handleTableArrowKey(e, row);
+      },
     }, [
       el("td", { dataset: { label: S.sessionId } }, [
         el("span", { className: "text-mono" }, s.id),
@@ -933,6 +949,17 @@ function renderSession() {
       "aria-controls": "panel-" + t.id,
       id: "tab-" + t.id,
       onClick: () => switchTab(t.id),
+      onKeydown: (e) => {
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          const next = btn.nextElementSibling || tabs.firstElementChild;
+          if (next) { next.focus(); next.click(); }
+        } else if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          const prev = btn.previousElementSibling || tabs.lastElementChild;
+          if (prev) { prev.focus(); prev.click(); }
+        }
+      },
     }, t.label);
     tabs.appendChild(btn);
   }
@@ -1034,7 +1061,16 @@ function renderFactsContent() {
 
   const tbody = el("tbody", {});
   for (const f of items) {
-    const row = el("tr", {}, [
+    const row = el("tr", {
+      tabindex: "0",
+      onKeydown: (e) => {
+        if (e.key === "Delete" || e.key === "Backspace") {
+          if (e.target === row) { e.preventDefault(); confirmForgetFact(f.key); }
+        } else {
+          handleTableArrowKey(e, row);
+        }
+      },
+    }, [
       el("td", { dataset: { label: S.factKey } }, [el("span", { className: "text-mono" }, f.key)]),
       el("td", { dataset: { label: S.factValue } }, f.value),
       el("td", { dataset: { label: S.factUpdated } }, formatDate(f.updated_at)),
@@ -1409,7 +1445,10 @@ function showDialog(title, body, actions) {
 
   /* Trap focus */
   dialog.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { closeDialog(); return; }
+    if (e.key === "Escape") {
+    closeDialog();
+    return;
+  }
     if (e.key === "Tab") trapFocus(e, dialog);
   });
 }
@@ -1552,7 +1591,7 @@ async function copyText(text) {
 
 /* ---- Empty / Error states --------------------------------- */
 function renderEmptyInline(message) {
-  return el("div", { className: "state-screen", style: { minHeight: "160px", padding: "var(--sp-8) var(--sp-4)" } }, [
+  return el("div", { className: "state-screen empty-inline" }, [
     el("p", { className: "state-message" }, message),
   ]);
 }
@@ -1578,6 +1617,7 @@ function showShortcutHelp() {
     { key: "/", desc: S.shortcutSearch },
     { key: "?", desc: S.shortcutHelp },
     { key: "n", desc: S.shortcutAddFact },
+    { key: "\u2191 \u2193", desc: "Move in tables" },
     { key: "Esc", desc: S.shortcutEsc },
     { key: "t", desc: S.shortcutTheme },
     { key: "g h", desc: S.shortcutNavHome },
@@ -1607,7 +1647,10 @@ document.addEventListener("keydown", (e) => {
     return;
   }
 
-  if (e.key === "Escape") { closeDialog(); return; }
+  if (e.key === "Escape") {
+    closeDialog();
+    return;
+  }
 
   if (e.key === "/") {
     e.preventDefault();

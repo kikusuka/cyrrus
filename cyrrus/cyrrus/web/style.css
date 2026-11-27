@@ -53,16 +53,17 @@
 
   --text-primary: #0c1a2e;
   --text-secondary: #3d5169;
-  --text-muted: #6b839b;
+  --text-muted: #4f667d;
   --text-inverse: #ffffff;
 
   --border-default: #d0d9e3;
   --border-strong: #a0b0c0;
-  --border-focus: #3498d8;
+  --border-focus: #0b6fa8;
 
   /* Breezy identity colours */
-  --color-sky: #3e9fd8;        /* primary — sky blue */
-  --color-sky-light: #6fbde8;  /* lighter sky */
+  --color-sky: #0b6fa8;        /* WCAG AA accessible sky-blue for text & buttons */
+  --color-sky-light: #095a8a;  /* hover state */
+  --color-sky-accent: #3e9fd8; /* decorative sky blue */
   --color-sky-pale: #d4ecf8;   /* very light sky for bg */
   --color-navy: #031a3d;       /* deep navy text */
   --color-navy-mid: #0a3a66;   /* mid navy */
@@ -70,10 +71,10 @@
   --color-cyan-light: #b4f1f5; /* ice highlight */
 
   /* Semantic */
-  --color-success: #1a8a5a;
-  --color-warning: #b87a1a;
-  --color-danger: #c0392b;
-  --color-info: #2874a6;
+  --color-success: #0f6b43;
+  --color-warning: #8f5600;
+  --color-danger: #b3241b;
+  --color-info: #0b6fa8;
 
   /* Heat ramp (for sparkline bars) */
   --heat-0: #d0d9e3;
@@ -107,7 +108,7 @@
 
     --text-primary: #e8edf3;
     --text-secondary: #a0b8d0;
-    --text-muted: #6b839b;
+    --text-muted: #849bb3;
     --text-inverse: #0c1a2e;
 
     --border-default: #253648;
@@ -156,7 +157,7 @@
 
   --text-primary: #e8edf3;
   --text-secondary: #a0b8d0;
-  --text-muted: #6b839b;
+  --text-muted: #849bb3;
   --text-inverse: #0c1a2e;
 
   --border-default: #253648;
@@ -613,7 +614,7 @@ body {
 
 .btn-primary {
   background: var(--color-sky);
-  color: #fff;
+  color: var(--text-inverse);
   border-color: var(--color-sky);
 }
 .btn-primary:hover { background: var(--color-sky-light); }
@@ -1340,5 +1341,34 @@ body {
   align-items: center;
   justify-content: space-between;
 }
+.flex-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.flex-wrap { flex-wrap: wrap; }
+.ml-auto { margin-left: auto; }
+.mb-0 { margin-bottom: 0; }
+.w-full { width: 100%; }
+.text-left { text-align: left; }
+.italic { font-style: italic; }
 .gap-2 { gap: var(--sp-2); }
 .hidden { display: none !important; }
+.error-banner {
+  padding: var(--sp-3);
+  background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+  border-radius: var(--radius-md);
+  margin-top: var(--sp-3);
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+}
+.empty-inline {
+  min-height: 160px;
+  padding: var(--sp-8) var(--sp-4);
+}
+.page-title {
+  font-size: var(--text-xl);
+  font-weight: 700;
+  margin-bottom: var(--sp-4);
+}
+
