@@ -1,0 +1,1 @@
+{"gateway":{"host":"127.0.0.1","port":8787,"uptime_s":0,"auth":false,"mode":"inject"},"counts":{"sessions":0,"facts_active":0,"facts_superseded":0},"tokens":{"last_turn_injected":0,"avg_injected_per_turn":0.0,"turns_seen":0},"provider":{"service":"ollama","model":"llama3.1","configured":true}}

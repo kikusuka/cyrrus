@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="cyrrus-ui-token" content="dev-token-placeholder">
+  <meta name="color-scheme" content="light dark">
+  <title>Cyrrus</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <!-- Toast container (ARIA live region) -->
+  <div id="toast-container" class="toast-container" role="status" aria-live="polite" aria-atomic="false"></div>
+
+  <!-- Main app mount point -->
+  <div id="app" class="app-container">
+    <main id="main-content" tabindex="-1"></main>
+  </div>
+
+  <!-- Dialog mount point -->
+  <div id="dialog-root"></div>
+
+  <!-- Shortcut help dialog template (hidden) -->
+  <template id="tmpl-shortcuts">
+    <div class="shortcuts-grid">
+      <!-- Filled by JS -->
+    </div>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>
