@@ -15,9 +15,10 @@ import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
+from . import dashboard_api
 from .config import load_dotenv
 from .projector import Projector
 
@@ -79,6 +80,8 @@ class Gateway:
         self.config = config
         self.options = config["gateway"]
         self.log_prompts = log_prompts
+        # Random per process, injected into index.html and never persisted.
+        self.ui_token = dashboard_api.new_ui_token()
         self.dotenv = load_dotenv()
         self.lock = threading.Lock()
         self.traces = deque(maxlen=50)
@@ -596,6 +599,61 @@ def make_handler(gateway):
             data = json.dumps(payload).encode("utf-8")
             self.send_response(status); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
 
+        def _send_bytes(self, status, body, headers=None, head=False):
+            headers = dict(headers or {})
+            content_type = headers.pop("Content-Type", dashboard_api.JSON_CONTENT_TYPE)
+            headers.pop("Content-Length", None)
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            for key, value in headers.items():
+                self.send_header(key, value)
+            self.end_headers()
+            if not head and body:
+                self.wfile.write(body)
+
+        def _json_error(self, status, code, message, head=False):
+            body = json.dumps(
+                dashboard_api.error_payload(code, message), ensure_ascii=False
+            ).encode("utf-8")
+            self._send_bytes(status, body, head=head)
+
+        def _dashboard_request(self, method):
+            """Handle /, /ui/* and /cyrrus/api/v1/*; False for legacy routes."""
+            path = urlsplit(self.path).path
+            if not dashboard_api.is_dashboard_path(path):
+                return False
+            try:
+                port = self.server.server_address[1]
+                dashboard_api.check_host(self.headers, port, gateway.config)
+                if dashboard_api.is_dashboard_api(path):
+                    if not gateway.authorize(self.headers):
+                        raise dashboard_api.DashboardError(
+                            401, "unauthorized", "A valid bearer key is required."
+                        )
+                payload = None
+                if method not in ("GET", "HEAD"):
+                    dashboard_api.check_ui_token(self.headers, gateway.ui_token)
+                    dashboard_api.check_origin(self.headers, port, gateway.config)
+                    payload = dashboard_api.read_json_body(
+                        self.headers, self.rfile, MAX_BODY
+                    )
+                response = dashboard_api.dispatch(
+                    gateway, method, self.path, urlsplit(self.path).query,
+                    payload, self.headers,
+                )
+                self._send_bytes(
+                    response.status, response.body, headers=response.headers,
+                    head=(method == "HEAD"),
+                )
+            except dashboard_api.DashboardError as exc:
+                self._json_error(exc.status, exc.code, exc.message, head=(method == "HEAD"))
+            except Exception as exc:  # noqa: BLE001 - never leak a traceback to the client
+                log.error("Cyrrus dashboard request failed: %s", type(exc).__name__)
+                self._json_error(500, "internal_error", "The dashboard request failed.",
+                                 head=(method == "HEAD"))
+            return True
+
         def _auth(self):
             if gateway.authorize(self.headers):
                 return True
@@ -603,6 +661,7 @@ def make_handler(gateway):
             return False
 
         def do_GET(self):
+            if self._dashboard_request("GET"): return
             # /health is intentionally public: it reveals only liveness and is
             # used by the container HEALTHCHECK.  Every other route below,
             # including /v1/models, /cyrrus/status and /cyrrus/last, requires
@@ -624,7 +683,20 @@ def make_handler(gateway):
                 return
             self._json(404, {"error": "not found"})
 
+        def do_HEAD(self):
+            if not self._dashboard_request("HEAD"):
+                self._json_error(404, "not_found", "No such dashboard endpoint.", head=True)
+
+        def do_PUT(self):
+            if not self._dashboard_request("PUT"):
+                self._json_error(404, "not_found", "No such dashboard endpoint.")
+
+        def do_DELETE(self):
+            if not self._dashboard_request("DELETE"):
+                self._json_error(404, "not_found", "No such dashboard endpoint.")
+
         def do_POST(self):
+            if self._dashboard_request("POST"): return
             if not self._auth(): return
             if self.path != "/v1/chat/completions": return self._json(404, {"error": "not found"})
             length = int(self.headers.get("Content-Length", "0"))
