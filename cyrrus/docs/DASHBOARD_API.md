@@ -83,3 +83,96 @@ unless `memory.trace_values` is true. Prompt text is never included.
 
 `POST /cyrrus/api/v1/setup` body `{"service":"ollama","base_url":"...","model":"llama3.1","api_key":"optional"}` ->
 `{"saved":true,"gateway_url":"http://127.0.0.1:8787/v1"}` (the key goes to `.env`, never to the config file).
+
+## Curl examples
+
+Every command below was run verbatim against a live gateway on `127.0.0.1:8787`
+(py3.9, no numpy). The last line of each response is the HTTP status printed by
+`-w '\n%{http_code}'`; ports and timestamps are from that run. Read-only routes
+need no UI token; every write route does.
+
+Get the per-process UI token from the served page (it is never persisted):
+
+```
+TOKEN=$(curl -s http://127.0.0.1:8787/ | sed -n 's/.*name="cyrrus-ui-token" content="\([^"]*\)".*/\1/p')
+export UI_TOKEN="$TOKEN"
+```
+
+Read-only:
+
+```
+curl -sS -w '\n%{http_code}' http://127.0.0.1:8787/cyrrus/api/v1/capabilities
+{"version": "0.3.0", "features": {"trace": true, "hybrid": false, "auth": false, "setup": true}}
+200
+
+curl -sS -w '\n%{http_code}' http://127.0.0.1:8787/cyrrus/api/v1/overview
+{"gateway": {"host": "127.0.0.1", "port": 8787, "uptime_s": 0, "auth": false, "mode": "inject"}, "tokens": {"last_turn_injected": 0, "avg_injected_per_turn": 0.0, "turns_seen": 0}, "provider": {"service": "ollama", "model": "test-model", "configured": true}, "counts": {"sessions": 1, "facts_active": 2, "facts_superseded": 2}}
+200
+
+curl -sS -w '\n%{http_code}' http://127.0.0.1:8787/cyrrus/api/v1/sessions
+{"items": [{"id": "work", "facts_active": 2, "last_active": "2026-11-28T16:18:11Z", "activity_30d": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]}]}
+200
+
+curl -sS -w '\n%{http_code}' http://127.0.0.1:8787/cyrrus/api/v1/sessions/work/facts?limit=2
+{"total": 2, "items": [{"key": "user_location", "value": "Lisbon", "updated_at": "2026-11-28T16:18:11.183114", "valid_at": "2026-11-28T16:18:11.183114", "invalid_at": null}, {"key": "friend_city", "value": "Berlin", "updated_at": "2026-11-28T16:18:11.215113", "valid_at": "2026-11-28T16:18:11.215113", "invalid_at": null}]}
+200
+
+curl -sS -w '\n%{http_code}' http://127.0.0.1:8787/cyrrus/api/v1/sessions/work/history?key=user_location
+{"key": "user_location", "versions": [{"value": "Lisbon", "valid_at": "2026-11-28T16:17:48.557031", "invalid_at": "2026-11-28T16:18:11.183114"}, {"value": "Lisbon", "valid_at": "2026-11-28T16:18:11.183114", "invalid_at": null}]}
+200
+
+curl -sS -w '\n%{http_code}' http://127.0.0.1:8787/cyrrus/api/v1/sessions/work/export
+[
+  {
+    "key": "user_location",
+    "value": "Lisbon",
+    "created": "2026-11-28T16:18:11.183114",
+    "invalid_at": null
+  },
+  {
+    "key": "friend_city",
+    "value": "Berlin",
+    "created": "2026-11-28T16:18:11.215113",
+    "invalid_at": null
+  }
+]
+200
+
+curl -sS -w '\n%{http_code}' -H 'Content-Type: application/json' -d '{"model":"test-model","messages":[{"role":"user","content":"user location Lisbon"}],"user":"work"}' http://127.0.0.1:8787/v1/chat/completions
+{"choices":[{"message":{"content":"Documented example response."}}]}
+200
+
+curl -sS -w '\n%{http_code}' http://127.0.0.1:8787/cyrrus/api/v1/trace/last
+{"available": true, "session": "work", "at": "2026-11-28T10:48:12Z", "injected_tokens": 7, "values_hidden": true, "candidates": [{"rank": 1, "key": "user_location", "value": null, "score": 1.6105014218021507, "included": true, "reason": "top_score"}]}
+200
+
+curl -sS -w '\n%{http_code}' http://127.0.0.1:8787/cyrrus/api/v1/settings
+{"memory": {"min_relative_score": 0.5, "max_df_fraction": 0.5, "trace_values": false, "retrieval": "bm25"}, "provider": {"service": "ollama", "base_url": "http://127.0.0.1:17449/v1", "model": "test-model", "api_key": {"set": false}}, "gateway": {"mode": "inject", "session": "default"}}
+200
+
+curl -sS -w '\n%{http_code}' http://127.0.0.1:8787/cyrrus/api/v1/setup/status
+{"onboarded": false, "detected": [{"service": "ollama", "base_url": "http://localhost:11434", "models": ["qwen2.5-coder:0.5b"]}], "provider": {"configured": true}}
+200
+```
+
+Writes (UI token required):
+
+```
+curl -sS -w '\n%{http_code}' -X PUT -H 'X-Cyrrus-UI: $UI_TOKEN' -H 'Content-Type: application/json' -d '{"memory":{"trace_values":true}}' http://127.0.0.1:8787/cyrrus/api/v1/settings
+{"saved": true, "restart_required": false}
+200
+
+curl -sS -w '\n%{http_code}' -X POST -H 'X-Cyrrus-UI: $UI_TOKEN' -H 'Content-Type: application/json' -d '{"service":"ollama","base_url":"http://127.0.0.1:11434/v1","model":"llama3.1"}' http://127.0.0.1:8787/cyrrus/api/v1/setup
+{"saved": true, "gateway_url": "http://127.0.0.1:8787/v1"}
+200
+
+curl -sS -w '\n%{http_code}' -X POST -H 'X-Cyrrus-UI: $UI_TOKEN' -H 'Content-Type: application/json' -d '{"key":"user_pet","value":"cat named Miso"}' http://127.0.0.1:8787/cyrrus/api/v1/sessions/work/facts
+{"key": "user_pet", "value": "cat named Miso", "updated_at": "2026-11-28T16:18:15.114695", "valid_at": "2026-11-28T16:18:15.114695", "invalid_at": null}
+201
+
+curl -sS -w '\n%{http_code}' -X DELETE -H 'X-Cyrrus-UI: $UI_TOKEN' http://127.0.0.1:8787/cyrrus/api/v1/sessions/work/facts/friend_city
+204
+
+curl -sS -w '\n%{http_code}' -X DELETE -H 'X-Cyrrus-UI: $UI_TOKEN' http://127.0.0.1:8787/cyrrus/api/v1/sessions/work
+204
+```
