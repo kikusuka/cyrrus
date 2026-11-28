@@ -7,14 +7,17 @@ required by the dashboard contract.
 from __future__ import annotations
 
 import asyncio
+import copy
 import hmac
 import json
+import re
 import secrets
 import time
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import tools
+from . import services, tools
+from .config import save_project_config, update_dotenv, validate_config
 
 JSON_CONTENT_TYPE = "application/json; charset=utf-8"
 DASHBOARD_PREFIX = "/cyrrus/api/v1/"
@@ -445,9 +448,243 @@ def _settings_get(gateway):
     })
 
 
+def _require_object(payload, code="invalid_body"):
+    if not isinstance(payload, dict):
+        raise DashboardError(400, code, "The request body must be a JSON object.")
+    return payload
+
+
+def _apply_config(gateway, validated):
+    """Replace the live config in place so every handler sees the new values."""
+    gateway.config.clear()
+    gateway.config.update(validated)
+    gateway.options = gateway.config["gateway"]
+    memory = getattr(getattr(gateway, "projector", None), "memory", None)
+    settings = validated.get("memory", {})
+    for name in ("trace_values", "min_relative_score", "max_df_fraction"):
+        if name in settings and hasattr(memory, name):
+            setattr(memory, name, settings[name])
+
+
+def _persist_config(validated, api_key=None, env_name=None):
+    """Save the project config; the key itself only ever reaches .env."""
+    try:
+        save_project_config(validated)
+        if api_key is not None:
+            update_dotenv(env_name, api_key)
+    except OSError as exc:
+        raise DashboardError(500, "save_failed", "The configuration could not be saved: %s" % exc)
+
+
+def _post_fact(gateway, session, payload):
+    _validate_session(session)
+    body = _require_object(payload)
+    if "key" not in body or "value" not in body:
+        raise DashboardError(400, "invalid_body", "Both key and value are required.")
+    key = body["key"]
+    value = body["value"]
+    if not isinstance(key, str) or not key.strip() or len(key) > tools.MAX_KEYWORD_LENGTH:
+        raise DashboardError(400, "invalid_key", "The fact key is invalid.")
+    if not isinstance(value, str) or len(value) > tools.MAX_FACT_VALUE_LENGTH:
+        raise DashboardError(400, "invalid_value", "The fact value is invalid.")
+    try:
+        tools.validate_keyword(key)
+    except ValueError:
+        raise DashboardError(400, "invalid_key", "The fact key is invalid.")
+    _submit_memory(
+        gateway,
+        _memory(gateway).upsert(session, key, value, max(1, len(value.split()))),
+        "The fact could not be saved.",
+    )
+    saved = [fact for fact in _memory_facts(gateway, session) if fact.get("key") == key]
+    item = _fact_item(saved[-1]) if saved else {
+        "key": key, "value": value, "updated_at": None,
+        "valid_at": None, "invalid_at": None,
+    }
+    return ApiResponse(201, item)
+
+
+def _delete_fact(gateway, session, key):
+    _validate_session(session)
+    if not isinstance(key, str) or not key.strip():
+        raise DashboardError(400, "invalid_key", "The fact key is invalid.")
+    try:
+        tools.validate_keyword(key)
+    except ValueError:
+        raise DashboardError(400, "invalid_key", "The fact key is invalid.")
+    _submit_memory(
+        gateway, _memory(gateway).forget_fact(session, key),
+        "The fact could not be deleted.",
+    )
+    return ApiResponse(204, body=b"")
+
+
+def _delete_session(gateway, session):
+    _validate_session(session)
+    _submit_memory(
+        gateway, _memory(gateway).forget_session(session),
+        "The session could not be deleted.",
+    )
+    return ApiResponse(204, body=b"")
+
+
+def _export(gateway, session):
+    _validate_session(session)
+    facts = _memory_facts(gateway, session)
+    filename = re.sub(r"[^A-Za-z0-9_.-]+", "_", session).strip("._") or "session"
+    headers = {
+        "Content-Type": JSON_CONTENT_TYPE,
+        "Content-Disposition": 'attachment; filename="%s.json"' % filename,
+        "Cache-Control": "no-store",
+    }
+    body = json.dumps(facts, ensure_ascii=False, indent=2).encode("utf-8")
+    return ApiResponse(200, headers=headers, body=body)
+
+
+_SETTING_FIELDS = {
+    "memory": ("min_relative_score", "max_df_fraction", "trace_values", "retrieval"),
+    "provider": ("service", "base_url", "model", "api_key"),
+    "gateway": ("mode", "session"),
+}
+
+
+def _settings_put(gateway, payload):
+    if not isinstance(payload, dict):
+        raise DashboardError(422, "invalid_settings", "Settings must be a JSON object.")
+    for section, values in payload.items():
+        allowed = _SETTING_FIELDS.get(section)
+        if allowed is None or not isinstance(values, dict):
+            raise DashboardError(422, "invalid_settings",
+                                 "Unknown settings section: %s" % section)
+        for name, value in values.items():
+            if name not in allowed:
+                raise DashboardError(422, "invalid_settings",
+                                     "Unknown setting: %s.%s" % (section, name))
+            if section == "provider" and name == "api_key" and not isinstance(value, str):
+                raise DashboardError(422, "invalid_settings",
+                                     "provider.api_key must be a string.")
+
+    candidate = copy.deepcopy(gateway.config)
+    api_key = None
+    for section, values in payload.items():
+        for name, value in values.items():
+            if section == "provider" and name == "api_key":
+                api_key = value
+                continue
+            if section == "memory" and name == "retrieval" and value == "bm25":
+                value = "keyword"
+            candidate.setdefault(section, {})[name] = value
+
+    env_name = None
+    if api_key is not None:
+        provider = candidate.get("provider", {})
+        env_name = provider.get("api_key_env")
+        if not env_name:
+            known = services.get_service(provider.get("service"))
+            env_name = getattr(known, "api_key_env_var", None) or "CYRRUS_PROVIDER_API_KEY"
+        provider["api_key_env"] = env_name
+
+    try:
+        validated = validate_config(candidate)
+    except (TypeError, ValueError) as exc:
+        raise DashboardError(422, "invalid_settings", str(exc))
+    _persist_config(validated, api_key=api_key, env_name=env_name)
+    _apply_config(gateway, validated)
+    if api_key is not None:
+        gateway.dotenv[env_name] = api_key
+    return ApiResponse(200, {"saved": True, "restart_required": False})
+
+
+def _setup_probe():
+    """Detect local providers and their models (always run off the event loop)."""
+    detected = []
+    try:
+        reachable = tools.detect_services(timeout=0.25)
+    except Exception:  # noqa: BLE001 - discovery is best effort
+        return detected
+    for service_id, is_up in (reachable or {}).items():
+        if not is_up:
+            continue
+        service = services.get_service(service_id)
+        if service is None:
+            continue
+        models = []
+        result = tools.list_models(service_id, base_url=service.default_base_url, timeout=1.0)
+        if result.get("success"):
+            models = result.get("models") or []
+        detected.append({
+            "service": service_id,
+            "base_url": service.default_base_url,
+            "models": models,
+        })
+    return detected
+
+
+def _setup_status(gateway):
+    detected = gateway.run_dashboard(_setup_probe)
+    provider = gateway.config.get("provider", {})
+    return ApiResponse(200, {
+        "onboarded": bool(gateway.config.get("ui", {}).get("onboarded", False)),
+        "detected": detected,
+        "provider": {"configured": bool(provider.get("service") and provider.get("model"))},
+    })
+
+
+def _setup_post(gateway, payload):
+    body = _require_object(payload)
+    service_id = body.get("service")
+    if not isinstance(service_id, str) or not service_id.strip():
+        raise DashboardError(400, "invalid_service", "A known service is required.")
+    service = services.get_service(service_id)
+    if service is None:
+        raise DashboardError(400, "invalid_service", "A known service is required.")
+    model = body.get("model")
+    if not isinstance(model, str) or not model.strip():
+        raise DashboardError(400, "invalid_setup", "A model is required.")
+    base_url = body.get("base_url") or service.default_base_url
+    if not isinstance(base_url, str) or not base_url.strip():
+        raise DashboardError(400, "invalid_setup", "The base URL is invalid.")
+    api_key = body.get("api_key")
+    if api_key is not None and not isinstance(api_key, str):
+        raise DashboardError(400, "invalid_setup", "The API key must be a string.")
+
+    candidate = copy.deepcopy(gateway.config)
+    provider = candidate.setdefault("provider", {})
+    env_name = provider.get("api_key_env") or service.api_key_env_var
+    if api_key:
+        env_name = env_name or "CYRRUS_PROVIDER_API_KEY"
+    candidate["provider"] = {
+        "service": service_id,
+        "base_url": base_url,
+        "model": model,
+        "api_key_env": env_name,
+    }
+    candidate.setdefault("ui", {})["onboarded"] = True
+    try:
+        validated = validate_config(candidate)
+    except (TypeError, ValueError) as exc:
+        raise DashboardError(400, "invalid_setup", str(exc))
+    _persist_config(validated, api_key=api_key or None, env_name=env_name)
+    _apply_config(gateway, validated)
+    if api_key:
+        gateway.dotenv[env_name] = api_key
+
+    host = gateway.options.get("host", "127.0.0.1")
+    if host in ("0.0.0.0", "::"):
+        host = "127.0.0.1"
+    port = getattr(gateway, "bound_port", gateway.options.get("port", 8787))
+    return ApiResponse(200, {
+        "saved": True,
+        "gateway_url": "http://%s:%d/v1" % (host, port),
+    })
+
+
+def _method_error():
+    raise DashboardError(405, "method_not_allowed", "This method is not allowed here.")
+
+
 def dispatch(gateway, method, path, query, payload, headers):
-    """Route a validated dashboard request.  Write endpoints arrive in item 4."""
-    route = urlsplit(path).path
+    """Route a validated dashboard request to a read, write or static handler."""
     if not is_dashboard_api(path):
         ui = gateway.options.get("ui")
         enabled = isinstance(ui, dict) and bool(ui.get("enabled", True))
@@ -466,20 +703,47 @@ def dispatch(gateway, method, path, query, payload, headers):
         return site.response(path, gateway.ui_token, headers, head=(method == "HEAD"))
 
     parts = _segments(path)
-    if method != "GET":
-        raise DashboardError(405, "method_not_allowed", "This endpoint is read-only.")
     if parts == ["capabilities"]:
+        if method != "GET": _method_error()
         return _capabilities(gateway)
     if parts == ["overview"]:
+        if method != "GET": _method_error()
         return _overview(gateway)
     if parts == ["sessions"]:
+        if method != "GET": _method_error()
         return _sessions(gateway)
-    if len(parts) == 3 and parts[0] == "sessions" and parts[2] == "facts":
-        return _facts(gateway, parts[1], _params(query))
-    if len(parts) == 3 and parts[0] == "sessions" and parts[2] == "history":
-        return _history(gateway, parts[1], _params(query))
     if parts == ["trace", "last"]:
+        if method != "GET": _method_error()
         return _trace_last(gateway)
     if parts == ["settings"]:
-        return _settings_get(gateway)
+        if method == "GET":
+            return _settings_get(gateway)
+        if method == "PUT":
+            return _settings_put(gateway, payload)
+        _method_error()
+    if parts == ["setup", "status"]:
+        if method != "GET": _method_error()
+        return _setup_status(gateway)
+    if parts == ["setup"]:
+        if method == "POST":
+            return _setup_post(gateway, payload)
+        _method_error()
+    if len(parts) == 2 and parts[0] == "sessions":
+        if method != "DELETE": _method_error()
+        return _delete_session(gateway, parts[1])
+    if len(parts) == 3 and parts[0] == "sessions" and parts[2] == "facts":
+        if method == "GET":
+            return _facts(gateway, parts[1], _params(query))
+        if method == "POST":
+            return _post_fact(gateway, parts[1], payload)
+        _method_error()
+    if len(parts) == 3 and parts[0] == "sessions" and parts[2] == "export":
+        if method != "GET": _method_error()
+        return _export(gateway, parts[1])
+    if len(parts) == 3 and parts[0] == "sessions" and parts[2] == "history":
+        if method != "GET": _method_error()
+        return _history(gateway, parts[1], _params(query))
+    if len(parts) == 4 and parts[0] == "sessions" and parts[2] == "facts":
+        if method != "DELETE": _method_error()
+        return _delete_fact(gateway, parts[1], parts[3])
     raise DashboardError(404, "not_found", "No such dashboard endpoint.")
