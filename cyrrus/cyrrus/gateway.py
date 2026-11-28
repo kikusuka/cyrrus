@@ -91,7 +91,16 @@ class Gateway:
         self.static_site = dashboard_static.StaticSite()
         self.dotenv = load_dotenv()
         self.lock = threading.Lock()
+        self.started_at = time.time()
         self.traces = deque(maxlen=50)
+        self._token_lock = threading.Lock()
+        self._token_stats = {"last": 0, "total": 0, "turns": 0}
+        # Dashboard reads can touch SQLite (and, for setup detection, the
+        # network).  They run here instead of on the gateway's single asyncio
+        # loop so a slow dashboard request cannot delay a chat context build.
+        self._dashboard_pool = concurrent.futures.ThreadPoolExecutor(
+            max_workers=8, thread_name_prefix="cyrrus-dashboard"
+        )
         # Every counter key is created up front and every change goes through
         # bump()/counter() under this lock: ``counters[k] += 1`` is a
         # read-modify-write, so concurrent handler threads could lose increments, and
@@ -248,6 +257,31 @@ class Gateway:
         with self._counters_lock:
             return dict(self.counters)
 
+    def run_dashboard(self, func, *args, **kwargs):
+        """Run a blocking dashboard operation off the gateway event loop."""
+        with self._bg_cv:
+            if self._closed or self._stopping:
+                raise RuntimeError("gateway is shutting down")
+        future = self._dashboard_pool.submit(func, *args, **kwargs)
+        return future.result(timeout=self._context_timeout())
+
+    def record_injected_tokens(self, tokens):
+        with self._token_lock:
+            self._token_stats["last"] = int(tokens)
+            self._token_stats["total"] += int(tokens)
+            self._token_stats["turns"] += 1
+
+    def token_snapshot(self):
+        with self._token_lock:
+            stats = dict(self._token_stats)
+        turns = stats["turns"]
+        average = float(stats["total"]) / turns if turns else 0.0
+        return {
+            "last_turn_injected": stats["last"],
+            "avg_injected_per_turn": round(average, 2),
+            "turns_seen": turns,
+        }
+
     def pending_turns(self):
         """Turns the shutdown drain is still waiting for: queued plus in flight."""
         with self._bg_cv:
@@ -384,6 +418,9 @@ class Gateway:
             self._loop_thread.join(timeout=budget)
             if self._loop_thread.is_alive():
                 log.warning("Cyrrus event loop thread did not exit within %ss.", budget)
+        executor = getattr(self, "_dashboard_pool", None)
+        if executor is not None:
+            executor.shutdown(wait=True)
         self._loop = None
         self._loop_thread = None
 
@@ -493,6 +530,10 @@ class Gateway:
             return original, session, user_text, {"skipped": True}
         try:
             context, trace = self._submit(self.projector.build_context(user_text, session))
+            injected = self.projector._estimate_tokens(context or "")
+            if isinstance(trace, dict):
+                trace["_injected_tokens"] = injected
+            self.record_injected_tokens(injected)
             result = copy.deepcopy(payload)
             if not has_tools:
                 result["messages"] = self._inject(messages, context)
@@ -589,6 +630,12 @@ class Gateway:
     def add_trace(self, session, trace, started):
         item = _safe_trace(trace)
         item["timing_ms"] = int((time.time() - started) * 1000)
+        # Internal metadata consumed by /cyrrus/api/v1/trace/last.  It is
+        # prompt-safe (a timestamp and a token count) and the legacy
+        # /cyrrus/last endpoint keeps its existing compatible field set plus
+        # these two entries.
+        item["_at"] = time.time()
+        item["_injected_tokens"] = trace.get("_injected_tokens", 0) if isinstance(trace, dict) else 0
         if self.log_prompts:
             item["context"] = trace.get("system_message", "")
         with self.lock:
@@ -619,6 +666,15 @@ def make_handler(gateway):
             if not head and body:
                 self.wfile.write(body)
 
+        def _discard_body(self):
+            """Drain an unread request body so Windows clients can read our error."""
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except (TypeError, ValueError):
+                return
+            if length > 0:
+                dashboard_api.drain_body(self.rfile, length)
+
         def _json_error(self, status, code, message, head=False):
             body = json.dumps(
                 dashboard_api.error_payload(code, message), ensure_ascii=False
@@ -630,6 +686,7 @@ def make_handler(gateway):
             path = urlsplit(self.path).path
             if not dashboard_api.is_dashboard_path(path):
                 return False
+            body_read = False
             try:
                 port = self.server.server_address[1]
                 dashboard_api.check_host(self.headers, port, gateway.config)
@@ -642,6 +699,7 @@ def make_handler(gateway):
                 if method not in ("GET", "HEAD"):
                     dashboard_api.check_ui_token(self.headers, gateway.ui_token)
                     dashboard_api.check_origin(self.headers, port, gateway.config)
+                    body_read = True
                     payload = dashboard_api.read_json_body(
                         self.headers, self.rfile, MAX_BODY
                     )
@@ -654,8 +712,12 @@ def make_handler(gateway):
                     head=(method == "HEAD"),
                 )
             except dashboard_api.DashboardError as exc:
+                if not body_read:
+                    self._discard_body()
                 self._json_error(exc.status, exc.code, exc.message, head=(method == "HEAD"))
             except Exception as exc:  # noqa: BLE001 - never leak a traceback to the client
+                if not body_read:
+                    self._discard_body()
                 log.error("Cyrrus dashboard request failed: %s", type(exc).__name__)
                 self._json_error(500, "internal_error", "The dashboard request failed.",
                                  head=(method == "HEAD"))
@@ -792,7 +854,10 @@ def create_server(config, projector=None, host=None, port=None, log_prompts=Fals
     gateway = Gateway(config, projector=projector, log_prompts=log_prompts)
     while True:
         try:
-            server = _GatewayServer((host, port), make_handler(gateway)); server.gateway = gateway; return server
+            server = _GatewayServer((host, port), make_handler(gateway))
+            server.gateway = gateway
+            gateway.bound_port = server.server_address[1]
+            return server
         except OSError:
             if port == 0:
                 gateway.close()

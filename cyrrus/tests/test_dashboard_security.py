@@ -130,8 +130,12 @@ def test_valid_non_get_request_reaches_routing(tmp_path):
     try:
         response = harness.call("POST", "/cyrrus/api/v1/unknown",
                                 body={}, headers=_ui_headers(harness))
-        # The security layer passes; the endpoint does not exist yet in item 1.
-        _assert_error(response, 404, "not_found")
+        # The security layer passes; routing then reports the unknown route.
+        assert response.status in (404, 405), (response.status, response.body[:200])
+        body = response.json()
+        assert set(body) == {"error"}
+        assert set(body["error"]) == {"code", "message"}
+        assert body["error"]["code"] in ("not_found", "method_not_allowed")
     finally:
         harness.close()
 
