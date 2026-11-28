@@ -459,11 +459,16 @@ def _apply_config(gateway, validated):
     gateway.config.clear()
     gateway.config.update(validated)
     gateway.options = gateway.config["gateway"]
-    memory = getattr(getattr(gateway, "projector", None), "memory", None)
+    projector = getattr(gateway, "projector", None)
+    memory = getattr(projector, "memory", None)
     settings = validated.get("memory", {})
     for name in ("trace_values", "min_relative_score", "max_df_fraction"):
         if name in settings and hasattr(memory, name):
             setattr(memory, name, settings[name])
+    # The projector decides whether a *new* trace carries values; the memory
+    # vault alone cannot make that decision for the next turn.
+    if "trace_values" in settings and hasattr(projector, "trace_values"):
+        projector.trace_values = bool(settings["trace_values"])
 
 
 def _persist_config(validated, api_key=None, env_name=None):
