@@ -152,5 +152,22 @@ def read_json_body(headers, rfile, max_body):
 
 
 def dispatch(gateway, method, path, query, payload, headers):
-    """Route a validated dashboard request.  Endpoints are added by later items."""
+    """Route a validated dashboard request.  API endpoints are added by later items."""
+    route = urlsplit(path).path
+    if not is_dashboard_api(path):
+        ui = gateway.options.get("ui")
+        enabled = isinstance(ui, dict) and bool(ui.get("enabled", True))
+        if not enabled:
+            raise DashboardError(404, "ui_disabled", "The dashboard UI is disabled.")
+        if method not in ("GET", "HEAD"):
+            raise DashboardError(405, "method_not_allowed",
+                                 "Static dashboard files are read-only.")
+        # Imported here to avoid a module cycle: dashboard_static imports this module.
+        from .dashboard_static import ui_enabled
+        if not ui_enabled(gateway.options, gateway.options.get("host", "127.0.0.1")):
+            raise DashboardError(404, "ui_disabled", "The dashboard UI is disabled.")
+        site = getattr(gateway, "static_site", None)
+        if site is None:
+            raise DashboardError(404, "ui_disabled", "The dashboard UI is unavailable.")
+        return site.response(path, gateway.ui_token, headers, head=(method == "HEAD"))
     raise DashboardError(404, "not_found", "No such dashboard endpoint.")

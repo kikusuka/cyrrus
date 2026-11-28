@@ -18,7 +18,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
-from . import dashboard_api
+from . import dashboard_api, dashboard_static
 from .config import load_dotenv
 from .projector import Projector
 
@@ -82,6 +82,13 @@ class Gateway:
         self.log_prompts = log_prompts
         # Random per process, injected into index.html and never persisted.
         self.ui_token = dashboard_api.new_ui_token()
+        if not isinstance(self.options.get("ui"), dict):
+            self.options["ui"] = {}
+        self.options["ui"].setdefault(
+            "enabled",
+            dashboard_static.ui_enabled(self.options, self.options.get("host", "127.0.0.1")),
+        )
+        self.static_site = dashboard_static.StaticSite()
         self.dotenv = load_dotenv()
         self.lock = threading.Lock()
         self.traces = deque(maxlen=50)
@@ -779,6 +786,9 @@ def create_server(config, projector=None, host=None, port=None, log_prompts=Fals
             )
     elif not _is_loopback(host):
         raise ValueError("Non-loopback gateway binding requires gateway.api_key_env")
+    if not isinstance(options.get("ui"), dict):
+        options["ui"] = {}
+    options["ui"].setdefault("enabled", dashboard_static.ui_enabled(options, host))
     gateway = Gateway(config, projector=projector, log_prompts=log_prompts)
     while True:
         try:
