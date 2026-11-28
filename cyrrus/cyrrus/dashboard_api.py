@@ -569,34 +569,38 @@ def _settings_put(gateway, payload):
                 raise DashboardError(422, "invalid_settings",
                                      "provider.api_key must be a string.")
 
-    candidate = copy.deepcopy(gateway.config)
-    api_key = None
-    for section, values in payload.items():
-        for name, value in values.items():
-            if section == "provider" and name == "api_key":
-                api_key = value
-                continue
-            if section == "memory" and name == "retrieval" and value == "bm25":
-                value = "keyword"
-            candidate.setdefault(section, {})[name] = value
+    # One snapshot, one validate, one save, one live apply — all under the
+    # gateway's config lock, so two concurrent writers cannot both start from
+    # the same pre-update copy and lose each other's fields.
+    with gateway._config_lock:
+        candidate = copy.deepcopy(gateway.config)
+        api_key = None
+        for section, values in payload.items():
+            for name, value in values.items():
+                if section == "provider" and name == "api_key":
+                    api_key = value
+                    continue
+                if section == "memory" and name == "retrieval" and value == "bm25":
+                    value = "keyword"
+                candidate.setdefault(section, {})[name] = value
 
-    env_name = None
-    if api_key is not None:
-        provider = candidate.get("provider", {})
-        env_name = provider.get("api_key_env")
-        if not env_name:
-            known = services.get_service(provider.get("service"))
-            env_name = getattr(known, "api_key_env_var", None) or "CYRRUS_PROVIDER_API_KEY"
-        provider["api_key_env"] = env_name
+        env_name = None
+        if api_key is not None:
+            provider = candidate.get("provider", {})
+            env_name = provider.get("api_key_env")
+            if not env_name:
+                known = services.get_service(provider.get("service"))
+                env_name = getattr(known, "api_key_env_var", None) or "CYRRUS_PROVIDER_API_KEY"
+            provider["api_key_env"] = env_name
 
-    try:
-        validated = validate_config(candidate)
-    except (TypeError, ValueError) as exc:
-        raise DashboardError(422, "invalid_settings", str(exc))
-    _persist_config(validated, api_key=api_key, env_name=env_name)
-    _apply_config(gateway, validated)
-    if api_key is not None:
-        gateway.dotenv[env_name] = api_key
+        try:
+            validated = validate_config(candidate)
+        except (TypeError, ValueError) as exc:
+            raise DashboardError(422, "invalid_settings", str(exc))
+        _persist_config(validated, api_key=api_key, env_name=env_name)
+        _apply_config(gateway, validated)
+        if api_key is not None:
+            gateway.dotenv[env_name] = api_key
     return ApiResponse(200, {"saved": True, "restart_required": False})
 
 
@@ -653,26 +657,29 @@ def _setup_post(gateway, payload):
     if api_key is not None and not isinstance(api_key, str):
         raise DashboardError(400, "invalid_setup", "The API key must be a string.")
 
-    candidate = copy.deepcopy(gateway.config)
-    provider = candidate.setdefault("provider", {})
-    env_name = provider.get("api_key_env") or service.api_key_env_var
-    if api_key:
-        env_name = env_name or "CYRRUS_PROVIDER_API_KEY"
-    candidate["provider"] = {
-        "service": service_id,
-        "base_url": base_url,
-        "model": model,
-        "api_key_env": env_name,
-    }
-    candidate.setdefault("ui", {})["onboarded"] = True
-    try:
-        validated = validate_config(candidate)
-    except (TypeError, ValueError) as exc:
-        raise DashboardError(400, "invalid_setup", str(exc))
-    _persist_config(validated, api_key=api_key or None, env_name=env_name)
-    _apply_config(gateway, validated)
-    if api_key:
-        gateway.dotenv[env_name] = api_key
+    # Setup writes the same config as PUT /settings: share the lock so the two
+    # endpoints cannot interleave a stale snapshot over each other.
+    with gateway._config_lock:
+        candidate = copy.deepcopy(gateway.config)
+        provider = candidate.setdefault("provider", {})
+        env_name = provider.get("api_key_env") or service.api_key_env_var
+        if api_key:
+            env_name = env_name or "CYRRUS_PROVIDER_API_KEY"
+        candidate["provider"] = {
+            "service": service_id,
+            "base_url": base_url,
+            "model": model,
+            "api_key_env": env_name,
+        }
+        candidate.setdefault("ui", {})["onboarded"] = True
+        try:
+            validated = validate_config(candidate)
+        except (TypeError, ValueError) as exc:
+            raise DashboardError(400, "invalid_setup", str(exc))
+        _persist_config(validated, api_key=api_key or None, env_name=env_name)
+        _apply_config(gateway, validated)
+        if api_key:
+            gateway.dotenv[env_name] = api_key
 
     host = gateway.options.get("host", "127.0.0.1")
     if host in ("0.0.0.0", "::"):

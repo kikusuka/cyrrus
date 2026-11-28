@@ -106,6 +106,11 @@ class Gateway:
         # read-modify-write, so concurrent handler threads could lose increments, and
         # a lazily added key would resize the dict while /cyrrus/status iterates it.
         self._counters_lock = threading.Lock()
+        # Dashboard config writes are read-modify-write on self.config plus a
+        # disk write and a live re-apply.  Overlapping PUT /settings and POST
+        # /setup must compose instead of letting the last writer replay a stale
+        # snapshot and silently drop the other request's change.
+        self._config_lock = threading.RLock()
         self.counters = {"requests": 0, "injected": 0, "skipped": 0, "fail_open": 0,
                          "record_refused": 0}
         self.projector = projector or self._make_projector()
