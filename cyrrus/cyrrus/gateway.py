@@ -14,16 +14,25 @@ import threading
 import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from . import dashboard_api, dashboard_static
-from .config import load_dotenv
+from .config import get_user_dotenv_path, load_dotenv
 from .projector import Projector
 
 log = logging.getLogger(__name__)
 MAX_BODY = 10 * 1024 * 1024
+
+
+def _load_gateway_dotenv(config_dir=None):
+    """Load .env from the user/config directory, overridden by cwd .env."""
+    env_path = Path(config_dir) / ".env" if config_dir is not None else get_user_dotenv_path()
+    merged = load_dotenv(path=env_path)
+    merged.update(load_dotenv())
+    return merged
 
 
 class _GatewayServer(ThreadingHTTPServer):
@@ -76,8 +85,9 @@ def _safe_trace(trace):
 class Gateway:
     """State and request handling for :class:`ThreadingHTTPServer`."""
 
-    def __init__(self, config, projector=None, log_prompts=False):
+    def __init__(self, config, projector=None, log_prompts=False, config_dir=None):
         self.config = config
+        self.config_dir = Path(config_dir) if config_dir is not None else None
         self.options = config["gateway"]
         self.log_prompts = log_prompts
         # Random per process, injected into index.html and never persisted.
@@ -89,7 +99,7 @@ class Gateway:
             dashboard_static.ui_enabled(self.options, self.options.get("host", "127.0.0.1")),
         )
         self.static_site = dashboard_static.StaticSite()
-        self.dotenv = load_dotenv()
+        self.dotenv = _load_gateway_dotenv(self.config_dir)
         self.lock = threading.Lock()
         self.started_at = time.time()
         self.traces = deque(maxlen=50)
@@ -840,12 +850,12 @@ def make_handler(gateway):
     return Handler
 
 
-def create_server(config, projector=None, host=None, port=None, log_prompts=False):
+def create_server(config, projector=None, host=None, port=None, log_prompts=False, config_dir=None):
     options = config["gateway"]
     host = host or options["host"]; port = options["port"] if port is None else port
     env_name = options.get("api_key_env")
     if env_name:
-        secret = os.environ.get(env_name) or load_dotenv().get(env_name)
+        secret = os.environ.get(env_name) or _load_gateway_dotenv(config_dir).get(env_name)
         if not secret or not secret.strip():
             raise ValueError(
                 "gateway.api_key_env %r is unset or empty; refusing to start "
@@ -856,7 +866,7 @@ def create_server(config, projector=None, host=None, port=None, log_prompts=Fals
     if not isinstance(options.get("ui"), dict):
         options["ui"] = {}
     options["ui"].setdefault("enabled", dashboard_static.ui_enabled(options, host))
-    gateway = Gateway(config, projector=projector, log_prompts=log_prompts)
+    gateway = Gateway(config, projector=projector, log_prompts=log_prompts, config_dir=config_dir)
     while True:
         try:
             server = _GatewayServer((host, port), make_handler(gateway))

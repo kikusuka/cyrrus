@@ -72,22 +72,42 @@ DEFAULTS = {
 
 def get_user_config_dir() -> Path:
     """
-    Get the per-user configuration directory.
+    Get the per-user configuration/data directory.
 
-    Windows: %LOCALAPPDATA%\\cyrrus\\ (or ~\\cyrrus if LOCALAPPDATA missing)
-    macOS/Linux: $XDG_DATA_HOME/cyrrus/ or ~/.local/share/cyrrus/
+    Windows: %LOCALAPPDATA%\\Cyrrus\\ (or ~\\Cyrrus if LOCALAPPDATA missing)
+    macOS:   ~/Library/Application Support/Cyrrus/
+    Linux:   $XDG_DATA_HOME/cyrrus/ or ~/.local/share/cyrrus/
 
     The directory is created if it doesn't exist.
     """
     if sys.platform == "win32":
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-        folder = Path(base) / "cyrrus"
+        folder = Path(base) / "Cyrrus"
+    elif sys.platform == "darwin":
+        folder = Path(os.path.expanduser("~/Library/Application Support")) / "Cyrrus"
     else:
         base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
         folder = Path(base) / "cyrrus"
 
     folder.mkdir(parents=True, exist_ok=True)
     return folder
+
+
+def get_logs_dir() -> Path:
+    """Get the per-user logs directory, creating it if missing."""
+    logs = get_user_config_dir() / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    return logs
+
+
+def get_lock_path() -> Path:
+    """Get the per-user single-instance lock file path."""
+    return get_user_config_dir() / "cyrrus.lock"
+
+
+def get_user_dotenv_path() -> Path:
+    """Get the per-user .env file path."""
+    return get_user_config_dir() / ".env"
 
 
 def get_user_config_path() -> Path:
@@ -451,18 +471,21 @@ def update_dotenv(key: str, value: str, path: Optional[Path] = None) -> None:
     if path is None:
         path = Path.cwd() / ".env"
 
-    # Ensure .gitignore exists and contains .env
-    gitignore_path = Path.cwd() / ".gitignore"
-    gitignore_lines = []
-    if gitignore_path.exists():
-        with open(gitignore_path, "r", encoding="utf-8") as f:
-            gitignore_lines = f.read().splitlines()
+    path.parent.mkdir(parents=True, exist_ok=True)
 
-    if ".env" not in gitignore_lines:
-        with open(gitignore_path, "a", encoding="utf-8") as f:
-            if gitignore_lines and not gitignore_lines[-1]:
-                f.write("\n")
-            f.write(".env\n")
+    # Ensure .gitignore exists and contains .env only for project-local .env files
+    if path.resolve().parent == Path.cwd().resolve():
+        gitignore_path = Path.cwd() / ".gitignore"
+        gitignore_lines = []
+        if gitignore_path.exists():
+            with open(gitignore_path, "r", encoding="utf-8") as f:
+                gitignore_lines = f.read().splitlines()
+
+        if ".env" not in gitignore_lines:
+            with open(gitignore_path, "a", encoding="utf-8") as f:
+                if gitignore_lines and not gitignore_lines[-1]:
+                    f.write("\n")
+                f.write(".env\n")
 
     # Read existing .env content
     existing_lines = []
