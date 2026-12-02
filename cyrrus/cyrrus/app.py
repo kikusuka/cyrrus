@@ -214,6 +214,15 @@ def run_app(
 
         if run_ui is not None:
             run_ui(url, server)
+        elif sys.platform == "win32" and os.environ.get("CYRRUS_NO_TRAY") != "1":
+            from . import win_tray
+
+            stop_event = threading.Event()
+            win_tray.run_tray(
+                url=url,
+                on_quit=stop_event.set,
+                open_browser=browser_fn,
+            )
         else:
             stop_event = threading.Event()
             _run_foreground_wait(url, stop_event)
