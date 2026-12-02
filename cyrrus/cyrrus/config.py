@@ -95,6 +95,11 @@ def get_user_config_path() -> Path:
     return get_user_config_dir() / "cyrrus.config.json"
 
 
+def get_user_dotenv_path() -> Path:
+    """Get the .env that lives beside the per-user settings file."""
+    return get_user_config_dir() / ".env"
+
+
 def get_project_config_path(project_dir: Optional[Path] = None) -> Path:
     """
     Get the path to the project settings file.
@@ -437,11 +442,24 @@ def load_dotenv(path: Optional[Path] = None) -> Dict[str, str]:
     return result
 
 
+def _find_git_root(start: Path) -> Optional[Path]:
+    """Return the nearest ancestor containing .git, or None outside a repo."""
+    current = Path(start).resolve()
+    while True:
+        if (current / ".git").exists():
+            return current
+        if current.parent == current:
+            return None
+        current = current.parent
+
+
 def update_dotenv(key: str, value: str, path: Optional[Path] = None) -> None:
     """
     Update or add a key in a .env file.
 
-    Ensures .env is listed in .gitignore (creates it if missing).
+    Inside a git repository, ensures .env is listed in that repository's
+    .gitignore.  Outside a repository no .gitignore is created or modified:
+    a per-user config directory is not a project.
 
     Args:
         key: Environment variable name.
@@ -451,18 +469,21 @@ def update_dotenv(key: str, value: str, path: Optional[Path] = None) -> None:
     if path is None:
         path = Path.cwd() / ".env"
 
-    # Ensure .gitignore exists and contains .env
-    gitignore_path = Path.cwd() / ".gitignore"
-    gitignore_lines = []
-    if gitignore_path.exists():
-        with open(gitignore_path, "r", encoding="utf-8") as f:
-            gitignore_lines = f.read().splitlines()
+    # Only a real git repository has a .gitignore we own.  In particular the
+    # per-user config directory must not sprout one.
+    git_root = _find_git_root(Path(path).parent)
+    if git_root is not None:
+        gitignore_path = git_root / ".gitignore"
+        gitignore_lines = []
+        if gitignore_path.exists():
+            with open(gitignore_path, "r", encoding="utf-8") as f:
+                gitignore_lines = f.read().splitlines()
 
-    if ".env" not in gitignore_lines:
-        with open(gitignore_path, "a", encoding="utf-8") as f:
-            if gitignore_lines and not gitignore_lines[-1]:
-                f.write("\n")
-            f.write(".env\n")
+        if ".env" not in gitignore_lines:
+            with open(gitignore_path, "a", encoding="utf-8") as f:
+                if gitignore_lines and not gitignore_lines[-1]:
+                    f.write("\n")
+                f.write(".env\n")
 
     # Read existing .env content
     existing_lines = []

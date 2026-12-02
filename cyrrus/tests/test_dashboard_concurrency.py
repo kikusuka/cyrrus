@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from cyrrus import dashboard_api
-from cyrrus.config import validate_config
+from cyrrus.config import get_user_config_dir, validate_config
 from cyrrus.projector import Projector
 from dashboard_helpers import DashboardHarness
 
@@ -96,13 +96,13 @@ def _fire(harness, requests, timeout=30):
 def test_concurrent_settings_puts_are_not_lost(tmp_path, monkeypatch):
     """Overlapping PUTs must compose, not let the last writer clobber the rest."""
     monkeypatch.chdir(tmp_path)
-    real_save = dashboard_api.save_project_config
+    real_save = dashboard_api.save_user_config
 
     def slow_save(config):
         time.sleep(0.02)  # widen the read-modify-write window deterministically
         return real_save(config)
 
-    monkeypatch.setattr(dashboard_api, "save_project_config", slow_save)
+    monkeypatch.setattr(dashboard_api, "save_user_config", slow_save)
     harness = DashboardHarness(_config(tmp_path), _projector(tmp_path))
     updates = [
         {"memory": {"min_relative_score": 0.55}},
@@ -127,7 +127,8 @@ def test_concurrent_settings_puts_are_not_lost(tmp_path, monkeypatch):
         assert settings["gateway"] == {"mode": "manage", "session": "desk"}, settings
         assert settings["provider"]["model"] == "gpt-4.1", settings
 
-        saved = json.loads((tmp_path / "cyrrus.config.json").read_text(encoding="utf-8"))
+        saved = json.loads((get_user_config_dir() / "cyrrus.config.json").read_text(
+            encoding="utf-8"))
         assert saved["memory"]["min_relative_score"] == 0.55, saved
         assert saved["memory"]["max_df_fraction"] == 0.66, saved
         assert saved["gateway"]["session"] == "desk", saved

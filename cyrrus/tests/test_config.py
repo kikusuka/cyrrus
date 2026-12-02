@@ -309,7 +309,8 @@ class TestDotenv:
         assert "old_value" not in content
 
     def test_update_dotenv_gitignore(self, tmp_path, monkeypatch):
-        """Test that update_dotenv adds .env to .gitignore."""
+        """Inside a git repository, update_dotenv adds .env to .gitignore."""
+        (tmp_path / ".git").mkdir()
         monkeypatch.chdir(tmp_path)
         update_dotenv("KEY1", "value1", path=tmp_path / ".env")
         gitignore_path = tmp_path / ".gitignore"
@@ -317,6 +318,17 @@ class TestDotenv:
         with open(gitignore_path) as f:
             content = f.read()
         assert ".env" in content
+
+    def test_update_dotenv_never_creates_gitignore_outside_git_repo(
+            self, tmp_path, monkeypatch):
+        """A per-user config dir is not a repository; leave .gitignore alone."""
+        monkeypatch.chdir(tmp_path)
+        target = tmp_path / "user-config" / ".env"
+        target.parent.mkdir()
+        update_dotenv("KEY1", "value1", path=target)
+        assert target.exists()
+        assert not (tmp_path / ".gitignore").exists()
+        assert not (target.parent / ".gitignore").exists()
 
 
 class TestRedactSecrets:

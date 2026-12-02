@@ -19,11 +19,24 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from . import dashboard_api, dashboard_static
-from .config import load_dotenv
+from .config import get_user_dotenv_path, load_dotenv
 from .projector import Projector
 
 log = logging.getLogger(__name__)
 MAX_BODY = 10 * 1024 * 1024
+BODY_READ_TIMEOUT = 5.0
+
+
+def _load_dotenv_values():
+    """Load the project .env and then the per-user config .env.
+
+    The installed app's working directory is arbitrary, so the user config
+    directory is the durable location; a project .env is still honoured for
+    CLI users.  Real environment variables keep their usual precedence.
+    """
+    values = load_dotenv()
+    values.update(load_dotenv(get_user_dotenv_path()))
+    return values
 
 
 class _GatewayServer(ThreadingHTTPServer):
@@ -89,7 +102,7 @@ class Gateway:
             dashboard_static.ui_enabled(self.options, self.options.get("host", "127.0.0.1")),
         )
         self.static_site = dashboard_static.StaticSite()
-        self.dotenv = load_dotenv()
+        self.dotenv = _load_dotenv_values()
         self.lock = threading.Lock()
         self.started_at = time.time()
         self.traces = deque(maxlen=50)
@@ -486,6 +499,10 @@ class Gateway:
             plugins=self.config.get("plugins") or {},
         )
 
+    def reload_dotenv(self):
+        """Re-read .env after the dashboard has written a new secret."""
+        self.dotenv = _load_dotenv_values()
+
     def _secret(self, env_name):
         return os.environ.get(env_name) or self.dotenv.get(env_name)
 
@@ -845,7 +862,7 @@ def create_server(config, projector=None, host=None, port=None, log_prompts=Fals
     host = host or options["host"]; port = options["port"] if port is None else port
     env_name = options.get("api_key_env")
     if env_name:
-        secret = os.environ.get(env_name) or load_dotenv().get(env_name)
+        secret = os.environ.get(env_name) or _load_dotenv_values().get(env_name)
         if not secret or not secret.strip():
             raise ValueError(
                 "gateway.api_key_env %r is unset or empty; refusing to start "

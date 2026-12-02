@@ -1,11 +1,12 @@
 import asyncio
 import json
+import logging
 import os
 
 import pytest
 
 from cyrrus import dashboard_api
-from cyrrus.config import validate_config
+from cyrrus.config import get_user_config_dir, load_config, validate_config
 from cyrrus.projector import Projector
 from dashboard_helpers import DashboardHarness
 
@@ -196,12 +197,14 @@ def test_settings_put_applies_subset_and_writes_secret_only_to_env(tmp_path, mon
         assert harness.gateway.projector.memory.trace_values is True
         assert harness.gateway.projector.memory.min_relative_score == 0.7
 
-        config_text = (tmp_path / "cyrrus.config.json").read_text(encoding="utf-8")
+        user_dir = get_user_config_dir()
+        config_text = (user_dir / "cyrrus.config.json").read_text(encoding="utf-8")
         assert "sk-dashboard-secret" not in config_text
         assert json.loads(config_text)["memory"]["retrieval"] == "keyword"
-        env_text = (tmp_path / ".env").read_text(encoding="utf-8")
+        env_text = (user_dir / ".env").read_text(encoding="utf-8")
         assert "OPENAI_API_KEY=sk-dashboard-secret" in env_text
-        assert ".env" in (tmp_path / ".gitignore").read_text(encoding="utf-8")
+        # tmp_path is not a git repository, so no .gitignore may be created.
+        assert not (tmp_path / ".gitignore").exists()
     finally:
         harness.close()
 
@@ -220,7 +223,7 @@ def test_settings_put_invalid_values_are_422(tmp_path, monkeypatch, body):
         response = harness.call("PUT", "/cyrrus/api/v1/settings", body=body,
                                 headers=_ui(harness))
         _error(response, 422, "invalid_settings")
-        assert not (tmp_path / "cyrrus.config.json").exists()
+        assert not (get_user_config_dir() / "cyrrus.config.json").exists()
     finally:
         harness.close()
 
@@ -260,13 +263,16 @@ def test_setup_post_saves_provider_and_key(tmp_path, monkeypatch):
             "saved": True,
             "gateway_url": "http://127.0.0.1:%d/v1" % harness.port,
         }
-        saved = json.loads((tmp_path / "cyrrus.config.json").read_text(encoding="utf-8"))
+        user_dir = get_user_config_dir()
+        saved = json.loads((user_dir / "cyrrus.config.json").read_text(encoding="utf-8"))
         assert saved["ui"]["onboarded"] is True
         assert saved["provider"]["service"] == "openai"
         assert saved["provider"]["model"] == "gpt-4o-mini"
         assert saved["provider"]["api_key_env"] == "OPENAI_API_KEY"
         assert "sk-setup-secret" not in json.dumps(saved)
-        assert "OPENAI_API_KEY=sk-setup-secret" in (tmp_path / ".env").read_text(encoding="utf-8")
+        assert "OPENAI_API_KEY=sk-setup-secret" in (
+            user_dir / ".env"
+        ).read_text(encoding="utf-8")
 
         settings = harness.call("GET", "/cyrrus/api/v1/settings").json()
         assert settings["provider"]["api_key"] == {"set": True}
@@ -289,7 +295,7 @@ def test_setup_post_validation(tmp_path, monkeypatch, body, code, status):
         response = harness.call("POST", "/cyrrus/api/v1/setup", body=body,
                                 headers=_ui(harness))
         _error(response, status, code)
-        assert not (tmp_path / "cyrrus.config.json").exists()
+        assert not (get_user_config_dir() / "cyrrus.config.json").exists()
     finally:
         harness.close()
 
@@ -300,5 +306,61 @@ def test_write_routes_require_ui_token(tmp_path):
         response = harness.call("POST", "/cyrrus/api/v1/sessions/work/facts",
                                 body={"key": "k", "value": "v"})
         _error(response, 403, "missing_ui_token")
+    finally:
+        harness.close()
+
+
+def test_setup_secret_lives_in_user_config_dir_and_survives_restart(
+        tmp_path, monkeypatch, caplog):
+    """An installed app has an arbitrary cwd; the key must persist elsewhere."""
+    unrelated = tmp_path / "unrelated-working-directory"
+    unrelated.mkdir()
+    monkeypatch.chdir(unrelated)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    caplog.set_level(logging.DEBUG)
+    user_dir = get_user_config_dir()
+    secret = "sk-user-config-dir-secret-4711"
+
+    harness = DashboardHarness(load_config(), _projector(tmp_path))
+    try:
+        response = harness.call("POST", "/cyrrus/api/v1/setup", body={
+            "service": "openai",
+            "base_url": "https://api.openai.com/v1",
+            "model": "gpt-4o-mini",
+            "api_key": secret,
+        }, headers=_ui(harness))
+        assert response.status == 200, (response.status, response.body[:300])
+        assert secret not in response.body.decode("utf-8")
+        assert harness.gateway._secret("OPENAI_API_KEY") == secret
+
+        config_path = user_dir / "cyrrus.config.json"
+        assert config_path.is_file(), "setup must save the user config file"
+        config_text = config_path.read_text(encoding="utf-8")
+        assert secret not in config_text
+        assert json.loads(config_text)["provider"]["api_key_env"] == "OPENAI_API_KEY"
+
+        env_path = user_dir / ".env"
+        assert env_path.is_file(), "setup must write .env beside the user config"
+        assert "OPENAI_API_KEY=%s" % secret in env_path.read_text(encoding="utf-8")
+
+        assert not (unrelated / ".env").exists()
+        assert not (unrelated / ".gitignore").exists()
+        assert not (unrelated / "cyrrus.config.json").exists()
+        assert not (user_dir / ".gitignore").exists(), (
+            "update_dotenv must not create .gitignore outside a git repository"
+        )
+        assert secret not in caplog.text
+    finally:
+        harness.close()
+
+    restarted = load_config()
+    assert restarted["provider"]["service"] == "openai"
+    assert restarted["provider"]["model"] == "gpt-4o-mini"
+    assert restarted["ui"]["onboarded"] is True
+    harness = DashboardHarness(restarted, _projector(tmp_path))
+    try:
+        assert harness.gateway._secret("OPENAI_API_KEY") == secret
+        settings = harness.call("GET", "/cyrrus/api/v1/settings").json()
+        assert settings["provider"]["api_key"] == {"set": True}
     finally:
         harness.close()

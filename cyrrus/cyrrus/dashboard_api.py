@@ -17,7 +17,12 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import services, tools
-from .config import save_project_config, update_dotenv, validate_config
+from .config import (
+    get_user_dotenv_path,
+    save_user_config,
+    update_dotenv,
+    validate_config,
+)
 
 JSON_CONTENT_TYPE = "application/json; charset=utf-8"
 DASHBOARD_PREFIX = "/cyrrus/api/v1/"
@@ -472,11 +477,15 @@ def _apply_config(gateway, validated):
 
 
 def _persist_config(validated, api_key=None, env_name=None):
-    """Save the project config; the key itself only ever reaches .env."""
+    """Save the per-user config; the key itself only ever reaches .env.
+
+    The installed app's working directory is arbitrary, so both files must
+    live in the user config directory that ``load_config`` reads at startup.
+    """
     try:
-        save_project_config(validated)
+        save_user_config(validated)
         if api_key is not None:
-            update_dotenv(env_name, api_key)
+            update_dotenv(env_name, api_key, path=get_user_dotenv_path())
     except OSError as exc:
         raise DashboardError(500, "save_failed", "The configuration could not be saved: %s" % exc)
 
@@ -600,6 +609,7 @@ def _settings_put(gateway, payload):
         _persist_config(validated, api_key=api_key, env_name=env_name)
         _apply_config(gateway, validated)
         if api_key is not None:
+            gateway.reload_dotenv()
             gateway.dotenv[env_name] = api_key
     return ApiResponse(200, {"saved": True, "restart_required": False})
 
@@ -679,6 +689,7 @@ def _setup_post(gateway, payload):
         _persist_config(validated, api_key=api_key or None, env_name=env_name)
         _apply_config(gateway, validated)
         if api_key:
+            gateway.reload_dotenv()
             gateway.dotenv[env_name] = api_key
 
     host = gateway.options.get("host", "127.0.0.1")
