@@ -1,0 +1,1 @@
+{"memory":{"min_relative_score":0.5,"max_df_fraction":0.5,"trace_values":false,"retrieval":"bm25"},"provider":{"service":"ollama","base_url":"http://127.0.0.1:11434/v1","model":"llama3.1","api_key":{"set":false}},"gateway":{"mode":"inject","session":"default"}}

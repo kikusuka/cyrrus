@@ -1,0 +1,1 @@
+{"onboarded":true,"detected":[{"service":"ollama","base_url":"http://127.0.0.1:11434/v1","models":["llama3.1"]}],"provider":{"configured":true}}
