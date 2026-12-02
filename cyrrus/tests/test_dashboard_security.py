@@ -1,5 +1,7 @@
 import hmac
 import logging
+import socket
+import time
 
 import pytest
 
@@ -225,5 +227,66 @@ def test_no_cors_headers_on_dashboard_responses(tmp_path, path):
         for response in (good, bad):
             assert not [key for key in response.headers
                         if key.startswith("access-control-")], response.headers
+    finally:
+        harness.close()
+
+
+def test_ui_token_is_regenerated_per_gateway_and_never_logged(tmp_path, caplog):
+    caplog.set_level(logging.DEBUG)
+    first = DashboardHarness(_config(), _projector(tmp_path))
+    try:
+        first_token = first.gateway.ui_token
+        response = first.call("GET", "/")
+        assert response.status == 200
+        assert first_token in response.body.decode("utf-8")
+    finally:
+        first.close()
+
+    second = DashboardHarness(_config(), _projector(tmp_path))
+    try:
+        second_token = second.gateway.ui_token
+        response = second.call("GET", "/")
+        assert response.status == 200
+        assert second_token in response.body.decode("utf-8")
+    finally:
+        second.close()
+
+    assert first_token != second_token
+    assert first_token not in caplog.text
+    assert second_token not in caplog.text
+
+
+def test_mismatched_content_length_times_out_instead_of_hanging(tmp_path):
+    harness = DashboardHarness(_config(), _projector(tmp_path))
+    try:
+        request = (
+            "POST /cyrrus/api/v1/unknown HTTP/1.1\r\n"
+            "Host: 127.0.0.1:%d\r\n"
+            "Origin: http://127.0.0.1:%d\r\n"
+            "X-Cyrrus-UI: %s\r\n"
+            "Content-Type: application/json\r\n"
+            "Content-Length: 64\r\n"
+            "Connection: close\r\n\r\n"
+            '{"x":'
+        ) % (harness.port, harness.port, harness.gateway.ui_token)
+        sock = socket.create_connection(("127.0.0.1", harness.port), timeout=8)
+        try:
+            sock.settimeout(8)
+            started = time.monotonic()
+            sock.sendall(request.encode("ascii"))
+            chunks = []
+            while True:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+            elapsed = time.monotonic() - started
+        finally:
+            sock.close()
+        raw = b"".join(chunks)
+        status_line = raw.split(b"\r\n", 1)[0]
+        assert b" 408 " in status_line, status_line
+        assert b'"body_timeout"' in raw, raw[:200]
+        assert elapsed < 7.5, elapsed
     finally:
         harness.close()

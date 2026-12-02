@@ -10,6 +10,7 @@ import hmac
 import json
 import logging
 import os
+import socket
 import threading
 import time
 from collections import deque
@@ -688,14 +689,44 @@ def make_handler(gateway):
             if not head and body:
                 self.wfile.write(body)
 
+        def _read_body(self):
+            """Read the JSON body with a hard deadline, even if the peer stalls."""
+            previous = self.connection.gettimeout()
+            self.connection.settimeout(BODY_READ_TIMEOUT)
+            try:
+                return dashboard_api.read_json_body(
+                    self.headers, self.rfile, MAX_BODY
+                )
+            except (socket.timeout, TimeoutError):
+                self.close_connection = True
+                raise dashboard_api.DashboardError(
+                    408, "body_timeout", "The request body was not received in time."
+                )
+            finally:
+                try:
+                    self.connection.settimeout(previous)
+                except OSError:
+                    pass
+
         def _discard_body(self):
             """Drain an unread request body so Windows clients can read our error."""
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except (TypeError, ValueError):
                 return
-            if length > 0:
+            if length <= 0:
+                return
+            previous = self.connection.gettimeout()
+            try:
+                self.connection.settimeout(BODY_READ_TIMEOUT)
                 dashboard_api.drain_body(self.rfile, length)
+            except (socket.timeout, TimeoutError, OSError):
+                self.close_connection = True
+            finally:
+                try:
+                    self.connection.settimeout(previous)
+                except OSError:
+                    pass
 
         def _json_error(self, status, code, message, head=False):
             body = json.dumps(
@@ -722,9 +753,7 @@ def make_handler(gateway):
                     dashboard_api.check_ui_token(self.headers, gateway.ui_token)
                     dashboard_api.check_origin(self.headers, port, gateway.config)
                     body_read = True
-                    payload = dashboard_api.read_json_body(
-                        self.headers, self.rfile, MAX_BODY
-                    )
+                    payload = self._read_body()
                 response = dashboard_api.dispatch(
                     gateway, method, self.path, urlsplit(self.path).query,
                     payload, self.headers,

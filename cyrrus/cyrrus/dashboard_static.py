@@ -152,7 +152,6 @@ class StaticSite:
         response_headers["Content-Type"] = content_type
         response_headers["ETag"] = etag
         response_headers["Last-Modified"] = modified
-        response_headers["Cache-Control"] = "no-store"
         if headers.get("If-None-Match") == etag:
             return ApiResponse(304, headers=response_headers, body=b"")
         return ApiResponse(200, headers=response_headers, body=body)

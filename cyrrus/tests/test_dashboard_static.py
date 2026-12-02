@@ -228,3 +228,44 @@ def test_token_tag_is_replaced_not_appended(tmp_path):
         assert harness.gateway.ui_token in body
     finally:
         harness.close()
+
+
+def test_ui_without_trailing_slash_serves_the_index(tmp_path):
+    harness = DashboardHarness(_config(), _projector(tmp_path))
+    try:
+        harness.gateway.static_site = StaticSite(_web_dir(tmp_path))
+        response = harness.call("GET", "/ui")
+        assert response.status == 200, (response.status, response.body[:200])
+        assert response.header("content-type").startswith("text/html")
+        assert harness.gateway.ui_token in response.body.decode("utf-8")
+    finally:
+        harness.close()
+
+
+def test_unknown_ui_file_is_a_json_404(tmp_path):
+    harness = DashboardHarness(_config(), _projector(tmp_path))
+    try:
+        harness.gateway.static_site = StaticSite(_web_dir(tmp_path))
+        response = harness.call("GET", "/ui/not-a-real-asset.js")
+        assert response.status == 404, (response.status, response.body[:200])
+        assert response.header("content-type").startswith("application/json")
+        assert response.json()["error"]["code"] == "file_not_found"
+        assert b"Traceback" not in response.body
+    finally:
+        harness.close()
+
+
+def test_etag_revalidation_returns_304(tmp_path):
+    harness = DashboardHarness(_config(), _projector(tmp_path))
+    try:
+        harness.gateway.static_site = StaticSite(_web_dir(tmp_path))
+        first = harness.call("GET", "/ui/app.js")
+        etag = first.header("etag")
+        assert etag and etag.startswith('"') and etag.endswith('"'), first.headers
+        assert first.header("cache-control") is None, first.headers
+        cached = harness.call("GET", "/ui/app.js", headers={"If-None-Match": etag})
+        assert cached.status == 304, (cached.status, cached.body[:200])
+        assert cached.body == b""
+        assert cached.header("etag") == etag
+    finally:
+        harness.close()
