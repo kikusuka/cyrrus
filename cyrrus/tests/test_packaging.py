@@ -185,8 +185,9 @@ def test_workflow_pr_builds_without_uploads_and_release_job_owns_write():
         assert path in text, "PR path filter missing: %s" % path
     assert "\n  build-desktop:" in text
     assert "\n  build-linux:" in text
+    assert "\n  build-windows-installer:" in text
     assert "\n  upload:" in text
-    # Only the dedicated upload job gets write; the workflow and both build
+    # Only the dedicated upload job gets write; the workflow and all build
     # jobs default to read.
     assert text.count("\n      contents: write\n") == 1
     build, upload = text.split("\n  upload:\n", 1)
@@ -194,11 +195,11 @@ def test_workflow_pr_builds_without_uploads_and_release_job_owns_write():
     assert "\n      contents: write\n" in upload
     assert "actions/download-artifact@v4" in upload
     assert "gh release upload" in upload
-    # Both staging steps and the upload job are release-only.
-    assert text.count("if: github.event_name == 'release'") == 3
-    assert build.count("actions/upload-artifact@v4") == 2
-    assert build.count("- name: Stage workflow artifact") == 2
-    assert build.count("if: github.event_name == 'release'") == 2
+    # All three staging steps and the upload job are release-only.
+    assert text.count("if: github.event_name == 'release'") == 4
+    assert build.count("actions/upload-artifact@v4") == 3
+    assert build.count("- name: Stage workflow artifact") == 3
+    assert build.count("if: github.event_name == 'release'") == 3
 
 
 def test_workflow_creates_a_versionless_alias_for_every_target():
@@ -228,8 +229,10 @@ def test_upload_alias_and_checksum_steps_pass_sha256sum_verification(tmp_path):
     if bash is None:
         pytest.skip("bash is not available")
     version = "9.9.9"
+    assets_dir = tmp_path / "release-assets"
+    assets_dir.mkdir()
     for alias in STABLE_ALIASES:
-        (tmp_path / ("cyrrus-%s-%s" % (version, alias[len("cyrrus-"):]))).write_bytes(
+        (assets_dir / ("cyrrus-%s-%s" % (version, alias[len("cyrrus-"):]))).write_bytes(
             alias.encode("utf-8")
         )
     for platform, arch in (
@@ -246,10 +249,16 @@ def test_upload_alias_and_checksum_steps_pass_sha256sum_verification(tmp_path):
             "zip" if platform == "windows" else "tar.gz",
         )
         asset = "cyrrus-%s-%s" % (version, suffix)
-        digest = hashlib.sha256((tmp_path / asset).read_bytes()).hexdigest()
-        (tmp_path / ("checksum-%s-%s.txt" % (platform, arch))).write_bytes(
+        digest = hashlib.sha256((assets_dir / asset).read_bytes()).hexdigest()
+        (assets_dir / ("checksum-%s-%s.txt" % (platform, arch))).write_bytes(
             ("%s  %s\n" % (digest, asset)).encode("utf-8")
         )
+    installer = "Cyrrus-Setup-%s-x64.exe" % version
+    (assets_dir / installer).write_bytes(b"fake installer")
+    installer_digest = hashlib.sha256((assets_dir / installer).read_bytes()).hexdigest()
+    (assets_dir / "checksum-windows-installer.txt").write_bytes(
+        ("%s  %s\n" % (installer_digest, installer)).encode("utf-8")
+    )
 
     env = dict(os.environ)
     env["CYRRUS_VERSION"] = "v" + version
@@ -264,17 +273,19 @@ def test_upload_alias_and_checksum_steps_pass_sha256sum_verification(tmp_path):
         )
         assert result.returncode == 0, result.stdout + result.stderr
 
-    for alias in STABLE_ALIASES:
-        assert (tmp_path / alias).is_file(), "alias not uploaded: %s" % alias
-    sums = (tmp_path / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+    for alias in STABLE_ALIASES + ("cyrrus-setup-windows-x64.exe",):
+        assert (assets_dir / alias).is_file(), "alias not uploaded: %s" % alias
+    sums = (assets_dir / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
     names = {line.split("  ", 1)[1] for line in sums if line.strip()}
-    assert len(sums) == 12, sums
+    assert len(sums) == 14, sums
     for alias in STABLE_ALIASES:
         assert alias in names
         assert "cyrrus-%s-%s" % (version, alias[len("cyrrus-"):]) in names
+    assert installer in names
+    assert "cyrrus-setup-windows-x64.exe" in names
     verified = subprocess.run(
         [bash, "-lc", "sha256sum -c SHA256SUMS"],
-        cwd=str(tmp_path),
+        cwd=str(assets_dir),
         capture_output=True,
         text=True,
         timeout=120,
