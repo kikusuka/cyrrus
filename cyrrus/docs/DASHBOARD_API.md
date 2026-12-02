@@ -68,6 +68,21 @@ Status 4xx/5xx with body `{"error": {"code": "<snake_case>", "message": "<human 
 `{"available":false,"reason":"no_requests_yet"}` when there is nothing. `value` is null
 unless `memory.trace_values` is true. Prompt text is never included.
 
+Every candidate `reason` is one of this closed set:
+
+- `top_score` — the highest-ranked included candidate.
+- `included` — included by retrieval.
+- `pinned` — included because the fact is pinned.
+- `below_relative_floor` — dropped below the top-score-relative floor.
+- `below_threshold` — dropped below the retrieval threshold.
+- `below_limit` — dropped by the per-request fact limit.
+- `dropped_from_tray_over_budget` — dropped to stay within the token budget,
+  including tray eviction.
+- `over_fact_cap` — dropped by the per-turn fact cap.
+- `ghost_expired` — a ghost slide aged out of the tray.
+- `other` — any engine-private or unrecognised value. Internal strings are
+  never copied into the response; unknown ones map to `other`.
+
 `GET /cyrrus/api/v1/settings` ->
 ```
 {"memory":{"min_relative_score":0.5,"max_df_fraction":0.5,"trace_values":false,"retrieval":"bm25"},

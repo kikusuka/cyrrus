@@ -27,6 +27,45 @@ from .config import (
 JSON_CONTENT_TYPE = "application/json; charset=utf-8"
 DASHBOARD_PREFIX = "/cyrrus/api/v1/"
 
+# The dashboard contract exposes a closed set of trace reasons.  Internal
+# retrievers use a few human-readable spellings, so normalise them here and
+# never leak an engine-private string to the UI.
+TRACE_REASONS = frozenset({
+    "top_score",
+    "included",
+    "pinned",
+    "below_relative_floor",
+    "below_threshold",
+    "below_limit",
+    "dropped_from_tray_over_budget",
+    "over_fact_cap",
+    "ghost_expired",
+    "other",
+})
+_TRACE_REASON_ALIASES = {
+    "included": "included",
+    "pinned": "pinned",
+    "top_score": "top_score",
+    "below_relative_floor": "below_relative_floor",
+    "below_threshold": "below_threshold",
+    "below threshold": "below_threshold",
+    "below_limit": "below_limit",
+    "dropped_from_tray_over_budget": "dropped_from_tray_over_budget",
+    "over token budget": "dropped_from_tray_over_budget",
+    "over_token_budget": "dropped_from_tray_over_budget",
+    "over_fact_cap": "over_fact_cap",
+    "over fact cap": "over_fact_cap",
+    "ghost_expired": "ghost_expired",
+    "ghost expired": "ghost_expired",
+}
+
+
+def trace_reason(value, default="other"):
+    """Return a contract reason, mapping engine-private values to ``other``."""
+    if not isinstance(value, str):
+        return default
+    return _TRACE_REASON_ALIASES.get(value.strip().lower(), "other")
+
 
 class DashboardError(Exception):
     """An HTTP-visible dashboard error with a contract-shaped payload."""
@@ -406,9 +445,13 @@ def _trace_last(gateway):
     for index, candidate in enumerate(latest.get("candidates") or [], 1):
         included = bool(candidate.get("included"))
         if included:
-            reason = "top_score" if index == 1 else (candidate.get("reason") or "included")
+            reason = "top_score" if index == 1 else trace_reason(
+                candidate.get("reason"), default="included")
         else:
-            reason = candidate.get("dropped_reason") or candidate.get("reason") or "dropped"
+            reason = trace_reason(
+                candidate.get("dropped_reason") or candidate.get("reason"),
+                default="other",
+            )
         candidates.append({
             "rank": index,
             "key": candidate.get("key") or candidate.get("id"),

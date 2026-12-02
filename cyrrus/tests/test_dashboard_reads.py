@@ -203,6 +203,57 @@ def test_trace_last_unavailable_is_exact(tmp_path):
         harness.close()
 
 
+REASON_CODES = {
+    "top_score",
+    "included",
+    "pinned",
+    "below_relative_floor",
+    "below_threshold",
+    "below_limit",
+    "dropped_from_tray_over_budget",
+    "over_fact_cap",
+    "ghost_expired",
+    "other",
+}
+
+
+def test_trace_reason_codes_are_a_closed_set_and_unknown_maps_to_other(tmp_path):
+    harness = DashboardHarness(_config(), _projector(tmp_path))
+    try:
+        harness.gateway.traces.append({
+            "session": "work",
+            "_at": time.time(),
+            "_injected_tokens": 1,
+            "candidates": [
+                {"key": "a", "included": True, "score": 1.0, "reason": "included"},
+                {"key": "b", "included": True, "score": 0.9, "reason": "pinned"},
+                {"key": "c", "included": True, "score": 0.8, "reason": "engine_private"},
+                {"key": "d", "included": False, "score": 0.1,
+                 "dropped_reason": "below_relative_floor"},
+                {"key": "e", "included": False, "score": 0.1,
+                 "dropped_reason": "below_threshold"},
+                {"key": "f", "included": False, "score": 0.1,
+                 "dropped_reason": "below_limit"},
+                {"key": "g", "included": False, "score": 0.1,
+                 "dropped_reason": "over token budget"},
+                {"key": "h", "included": False, "score": 0.1,
+                 "dropped_reason": "over fact cap"},
+                {"key": "i", "included": False, "score": 0.1,
+                 "dropped_reason": "totally_unknown"},
+            ],
+        })
+        body = harness.call("GET", "/cyrrus/api/v1/trace/last").json()
+        reasons = [row["reason"] for row in body["candidates"]]
+        assert reasons == [
+            "top_score", "pinned", "other", "below_relative_floor",
+            "below_threshold", "below_limit", "dropped_from_tray_over_budget",
+            "over_fact_cap", "other",
+        ], reasons
+        assert set(reasons) <= REASON_CODES
+    finally:
+        harness.close()
+
+
 def test_trace_last_after_chat_is_prompt_safe(tmp_path):
     upstream = _fake_upstream()
     harness = DashboardHarness(_config(upstream), _projector(tmp_path))
