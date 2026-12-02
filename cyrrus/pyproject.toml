@@ -36,10 +36,23 @@ Issues = "https://github.com/kikusuka/cyrrus/issues"
 where = ["."]
 include = ["cyrrus*"]
 
+[tool.setuptools.package-data]
+# The built dashboard is served from the installed package.  Design fixtures
+# (screens/, screens-real/, mock/) stay out of both the wheel and the sdist.
+cyrrus = ["web/**/*"]
+
 # threshold_calibration.py is a dev/research tool, not user-facing.
 # It lives in the repo but doesn't ship in the pip package.
 [tool.setuptools.exclude-package-data]
-cyrrus = ["threshold_calibration.py"]
+cyrrus = [
+    "threshold_calibration.py",
+    "web/screens/*",
+    "web/screens/**/*",
+    "web/screens-real/*",
+    "web/screens-real/**/*",
+    "web/mock/*",
+    "web/mock/**/*",
+]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

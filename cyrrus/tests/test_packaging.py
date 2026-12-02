@@ -282,3 +282,30 @@ def test_upload_alias_and_checksum_steps_pass_sha256sum_verification(tmp_path):
     assert verified.returncode == 0, verified.stdout + verified.stderr
     assert "OK" in verified.stdout
 
+
+def _tool_section(name):
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    marker = "\n[%s]\n" % name
+    assert marker in text, "pyproject section missing: %s" % name
+    return text.split(marker, 1)[1].split("\n[", 1)[0]
+
+
+def test_web_package_data_ships_build_but_not_design_fixtures():
+    package_data = _tool_section("tool.setuptools.package-data")
+    assignment = next(
+        line for line in package_data.splitlines() if line.startswith("cyrrus ="))
+    assert '"web/**/*"' in assignment, assignment
+    assert "screens" not in assignment, assignment
+    assert "mock" not in assignment, assignment
+
+    excluded = _tool_section("tool.setuptools.exclude-package-data")
+    for pattern in (
+        "web/screens/*",
+        "web/screens/**/*",
+        "web/screens-real/*",
+        "web/screens-real/**/*",
+        "web/mock/*",
+        "web/mock/**/*",
+    ):
+        assert '"%s"' % pattern in excluded, (pattern, excluded)
+
