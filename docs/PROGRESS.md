@@ -14,8 +14,8 @@ in the session that closed it. Everything else is one of: `BUILT` (exists, unver
 |---|---|---|
 | Repository root | `C:/Users/DELL/Downloads/cyrrus` | `git worktree list` |
 | Working checkout | branch `phase2/integration` | `git status -sb` |
-| `main` | `23c0cc4` — fast-forwarded to the shipped `0.3.0` release on 2026-12-06 | `git log --oneline -1 main` |
-| `main` before the fix | `5a0ae2b`, **54 commits behind** the release PyPI serves | `git rev-list --count main..origin/release-0.3.0` → `54` |
+| `main` | `c369424` — identical to `origin/main` | `git log --oneline -1 main` |
+| Local `main` before the audit | `5a0ae2b`, a **stale local ref** 54 commits behind the remote | `git rev-list --count main..origin/release-0.3.0` → `54` |
 | Package version on `main` | **`0.3.0b6`** | `git show main:cyrrus/pyproject.toml \| grep -m1 version` |
 | Latest on PyPI | **`0.3.0`** (releases `0.3.0b1`–`0.3.0b6`, `0.3.0`) | `curl -s https://pypi.org/pypi/cyrrus/json` |
 | Changelog top entry | `## 0.3.0b6` — **no 0.3.0 entry exists** | `head -40 cyrrus/CHANGELOG.md` |
@@ -101,7 +101,7 @@ storage — engine features, not dashboard plumbing.
 | D5 | `INSTALL.md` + root README tell users to `pip install --pre` | Wrong advice now that 0.3.0 is latest stable | M2.4 |
 | D6 | Working repository on detached HEAD, 16 linked worktrees, 8 in-repo `.venv*` dirs | Merges can be cut from a stale tree; fresh-environment tests polluted | §8 of ROADMAP (policy); maintainer housekeeping |
 | D7 | `test_installer_binary_mode.py` (2 tests) fails on a Windows host because `install.sh` refuses `MINGW64_NT` by design | Red on this machine, green on the Linux CI matrix; not merge-caused | Needs a Windows skip or a documented limitation |
-| D8 | `main` was 54 commits behind the shipped `0.3.0` release: no Docker workflow, no 0.3.0 changelog, pre-opt-in installers | 0.4.0 would have been built from a base older than the version users run | **FIXED** in `fae956e` (main fast-forwarded, then merged) |
+| D8 | The **local** `main` ref was 54 commits behind the remote; `origin/main` already carried 0.3.0 through squash merges #9/#13 | Local work could have been branched from a base older than what shipped, even though the remote was correct | **FIXED**: local `main` reset to `origin/main` (`c369424`) |
 | D9 | `test_packaging.py` modelled the upload job staging assets at the repo root and expected 12 checksum lines | Failed against a correct workflow that stages in `release-assets/` and now uploads an installer alias | **FIXED** in `578f19b` |
 
 ---
@@ -174,18 +174,26 @@ Not taken from `app-shell`/`dist-phase2`: the duplicate `dashboard_api.py` and
 `dashboard_static.py`, their duplicate dashboard tests, and the older installer scripts (which
 still pass `--prerelease`, forbidden by this branch's installer contract tests).
 
-### Release-line recovery (`fae956e`)
+### Release line (`fae956e`) — and a correction
+
+The audit first read the local `main` ref (`5a0ae2b`) as the source of truth and concluded that
+`main` was 54 commits behind the published release. That was **wrong**: `origin/main`
+(`c369424`) already contained 0.3.0 through squash merges #9 and #13, and the local ref was
+simply stale. The branch `release-0.3.0` is a parallel, non-squashed line of the same content.
+
+What was done, and why it is still correct:
 
 ```
-main before:  5a0ae2b
-main after :  23c0cc4  (origin/release-0.3.0)
-commits recovered into main: 54
-new workflows: docker.yml
-pyproject version after: 0.3.0
+local main before:  5a0ae2b  (stale)
+local main after :  c369424  (reset to origin/main)
+merge into integration: fae956e  (release line; content already present, no regressions)
 ```
 
 One conflict in `.github/workflows/binaries.yml`, resolved to the integration side, which already
-contains the alias block plus the installer alias and checksum.
+contains the alias block plus the installer alias and checksum. The full suite was re-run after
+the merge (see §6) and did not move.
+
+**Lesson recorded:** always `git fetch origin` before reading a local branch as evidence.
 
 ### Branch cleanup (2026-12-06)
 
