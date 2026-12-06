@@ -348,10 +348,19 @@ def test_upload_alias_and_checksum_steps_pass_sha256sum_verification(tmp_path):
     if bash is None:
         pytest.skip("bash is not available")
     version = "9.9.9"
+    # The upload job stages everything in release-assets/ before the alias step,
+    # which cds into it; mirror that layout here.
+    release = tmp_path / "release-assets"
+    release.mkdir()
     for alias in STABLE_ALIASES:
-        (tmp_path / ("cyrrus-%s-%s" % (version, alias[len("cyrrus-"):]))).write_bytes(
+        (release / ("cyrrus-%s-%s" % (version, alias[len("cyrrus-"):]))).write_bytes(
             alias.encode("utf-8")
         )
+    installer = "Cyrrus-Setup-%s-x64.exe" % version
+    (release / installer).write_bytes(b"installer")
+    (release / "checksum-windows-installer.txt").write_bytes(
+        ("%s  %s\n" % (hashlib.sha256(b"installer").hexdigest(), installer)).encode("utf-8")
+    )
     for platform, arch in (
         ("windows", "x64"),
         ("windows", "arm64"),
@@ -366,8 +375,8 @@ def test_upload_alias_and_checksum_steps_pass_sha256sum_verification(tmp_path):
             "zip" if platform == "windows" else "tar.gz",
         )
         asset = "cyrrus-%s-%s" % (version, suffix)
-        digest = hashlib.sha256((tmp_path / asset).read_bytes()).hexdigest()
-        (tmp_path / ("checksum-%s-%s.txt" % (platform, arch))).write_bytes(
+        digest = hashlib.sha256((release / asset).read_bytes()).hexdigest()
+        (release / ("checksum-%s-%s.txt" % (platform, arch))).write_bytes(
             ("%s  %s\n" % (digest, asset)).encode("utf-8")
         )
 
@@ -385,16 +394,17 @@ def test_upload_alias_and_checksum_steps_pass_sha256sum_verification(tmp_path):
         assert result.returncode == 0, result.stdout + result.stderr
 
     for alias in STABLE_ALIASES:
-        assert (tmp_path / alias).is_file(), "alias not uploaded: %s" % alias
-    sums = (tmp_path / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+        assert (release / alias).is_file(), "alias not uploaded: %s" % alias
+    assert (release / "cyrrus-setup-windows-x64.exe").is_file()
+    sums = (release / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
     names = {line.split("  ", 1)[1] for line in sums if line.strip()}
-    assert len(sums) == 12, sums
+    assert len(sums) == 2 * len(STABLE_ALIASES) + 2, sums
     for alias in STABLE_ALIASES:
         assert alias in names
         assert "cyrrus-%s-%s" % (version, alias[len("cyrrus-"):]) in names
     verified = subprocess.run(
         [bash, "-lc", "sha256sum -c SHA256SUMS"],
-        cwd=str(tmp_path),
+        cwd=str(release),
         capture_output=True,
         text=True,
         timeout=120,
