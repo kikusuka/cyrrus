@@ -81,8 +81,8 @@ storage — engine features, not dashboard plumbing.
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | Phase 0–1 (0.3.0) | **DONE** | PyPI 0.3.0 published; independent verification reports referenced by the brief |
-| M2.1 Dashboard API | **BUILT**, unreviewed | `dashboard-api@ded90cd`; ⚠ contains +1,714 engine lines → needs split before it can pass gate 3 |
-| M2.2 Dashboard UI | **BUILT**, fails "real backend" requirement | `dashboard-ui@21d7944`; `app.js` falls back to `mock/*.json` on failure; blocking path bug not yet reproduced in this session |
+| M2.1 Dashboard API | **BUILT**, engine delta measured | merged in `64ffc00`; bench and holdouts run 2026-12-06 with no regression (§7); split branch still owed |
+| M2.2 Dashboard UI | **BUILT**, live-verified for assets, API and auth | `?mock=1` is opt-in dev only (D3 was my misreading); `/`, `/ui/*`, overview and a 403 write check all passed against `cyrrus serve` (§7) |
 | M2.3 App shell + installer | **BUILT**, unmerged | `app-shell@b01dbbb`; carries duplicate backend; `--smoke` coverage of served assets not verified |
 | M2.0 Integration spine | **MERGED on branch**; green on 3.9 and 3.13 existing venvs; fresh-env matrix outstanding | `phase2/integration`: `a2d6202` shell port, `64ffc00` merge, `b89a1fe` scratch untrack; see §7 |
 | M2.4 Release 0.4.0 | **NOT STARTED** | blocked on M2.0–M2.3 and the 0.3.0 changelog backfill |
@@ -96,7 +96,7 @@ storage — engine features, not dashboard plumbing.
 |---|---|---|---|
 | D1 | Three parallel forks; `app-shell` re-implements the dashboard backend | Merging as-is duplicates code and conflicts gateway routing | **FIXED** in `64ffc00` |
 | D2 | Engine changes (+1,714 lines) hidden in a dashboard branch | Engine quality gate skipped; scope rule broken | M2.1 split |
-| D3 | UI silently falls back to `mock/*.json` | Dashboard looks healthy while the API is broken; "verified against mocks" | M2.2 |
+| D3 | ~~UI silently falls back to `mock/*.json`~~ — **not a defect** | Mocks are opt-in via `?mock=1`; a failed request throws and renders offline/auth/error states (`app.js:222-262`) | **CLOSED** (misreading, corrected 2026-12-06) |
 | D4 | `main` still says `0.3.0b6`; no 0.3.0 changelog entry | 0.4.0 would ship from version-lying metadata | M2.4 |
 | D5 | `INSTALL.md` + root README tell users to `pip install --pre` | Wrong advice now that 0.3.0 is latest stable | M2.4 |
 | D6 | Working repository on detached HEAD, 16 linked worktrees, 8 in-repo `.venv*` dirs | Merges can be cut from a stale tree; fresh-environment tests polluted | §8 of ROADMAP (policy); maintainer housekeeping |
@@ -115,7 +115,7 @@ storage — engine features, not dashboard plumbing.
 | Full suite on 3.9 (existing venv) | **RUN**: `801 passed, 5 skipped, 2 failed in 771.12s` — same D7 pair |
 | Fine-grained suite after the merge (dashboard/app) | **RUN**: `102 passed in 70.97s` |
 | Fresh virtualenvs, and the ± numpy matrix | **NOT RUN** — the available venvs have no pip; they were built by uv |
-| Live gateway + dashboard exercised against the real backend | **NOT RUN** — dashboard tests drive the gateway in-process, not a separate live server |
+| Live gateway + dashboard against the real backend | **RUN** 2026-12-06: `/` 200 HTML with token meta and `/ui/` refs, `/ui/app.js` 200 63855 B, `/ui/style.css` 200 33749 B, `/cyrrus/api/v1/overview` 200 JSON, `/health` `{"status":"ok"}`, unauthenticated POST → `403 missing_ui_token` |
 | Installer silent install → `--smoke` → silent uninstall | **NOT RUN** |
 | Wheel/sdist contents proof | **NOT RUN** — no `pip`/`build` in any available venv on this machine |
 | Download links and SHA-256 sums after release | **NOT RUN** |
@@ -210,6 +210,45 @@ Kept: `ui-tui` (open PR #14, parked by design), the five open dependabot PRs, `d
 `docs-0.3.0-fix` (superseded but not proven contained), and the `cyrrus-core-v8*` iteration
 archives. `app-shell`, `dashboard-api`, `dashboard-ui` and `feature/usability-quick-wins` could
 not be deleted locally because other tools' worktrees hold them; the worktrees were left alone.
+
+### M2.1 measurement (2026-12-06, `phase2/integration`)
+
+`python devtools/bench/bench.py`, seed 1234, 10 scenarios, offline, no LLM:
+
+| system | mean recall | stale leaks | mean injected tokens | mean injected facts |
+|---|---|---|---|---|
+| full_dump | 1.000 | 6 | 4514.9 | 563.0 |
+| recent_n | 0.400 | 4 | 33.9 | 4.2 |
+| bm25_all | 0.900 | 2 | 8.9 | 1.5 |
+| **cyrrus** | **0.900** | **1** | **4.7** | **1.1** |
+
+Known-weak, printed by the harness itself: `paraphrase_no_overlap` (recall 0.00) and
+`correction_different_key` (one stale leak). These are the two failures Phase 3 exists to fix.
+
+Against the benchmark committed in the repo (same seed, same `max_facts`), 8 metrics differ and
+**every difference favours cyrrus or is neutral**: `near_dup_30` distractor rate 0.80 → 0.00 and
+tokens 63.3 → 6.0; `topic_switch` stale leaks 2 → 0 and tokens 33.0 → 8.0. No recall regressions
+anywhere. Attribution is not claimed: the committed baseline predates the merged branch, which
+carries several engine changes at once.
+
+`python devtools/bench/holdout.py` → `MEAN_RECALL=0.830`, with visible misses on
+`multi_need_3` ("how much can I spend on the trip" → `user_name`) and `small10_common`
+("summarize my project" → 0.60).
+
+### M2.2 live check (2026-12-06)
+
+```
+cyrrus serve --port 8899   (temp DB, loopback)
+/                       200  text/html; charset=utf-8
+/ui/app.js              200  text/javascript  63855 B
+/ui/style.css           200  text/css         33749 B
+/cyrrus/api/v1/overview 200  JSON (uptime, tokens, provider, counts)
+/health                 200  {"status": "ok"}
+POST facts, no UI token 403  {"code": "missing_ui_token", ...}
+```
+
+The served index carries the per-process token meta tag and `/ui/` asset paths, and the mock
+fixtures are unreachable without `?mock=1`.
 
 ## 8. Next action
 

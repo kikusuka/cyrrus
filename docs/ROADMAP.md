@@ -139,10 +139,10 @@ proposal.
 
 **Scope:** `cyrrus/cyrrus/web/**` only (plus `docs/` notes if needed).
 
-**Must be true:** the reported blocking path bug is reproduced **first** and shown failing;
-`app.js`'s silent fallback to `mock/*.json` is removed or gated behind an explicit dev flag
-(a failing API must look failed); reason labels come from real trace reason codes; the UI loads
-correctly both at `/` and at `/ui/` (relative `style.css` / `app.js` resolve in both).
+**Must be true:** the reported blocking path bug is reproduced **first** and shown failing; a
+failing API request never renders as success — mocks stay behind an explicit `?mock=1` dev flag
+and errors surface as offline/auth/error states; reason labels come from real trace reason codes;
+the UI loads correctly both at `/` and at `/ui/`.
 
 **Done when:** every screen is exercised against `cyrrus serve` with a real memory database,
 `test_dashboard_assets.py` proves every referenced asset resolves, and screenshots at
