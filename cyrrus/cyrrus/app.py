@@ -171,7 +171,7 @@ def run_app(
     if config is None:
         config = config_mod.load_config(project_dir=cfg_dir)
 
-    server = create_server(config, host=host, port=port)
+    server = create_server(config, host=host, port=port, config_dir=cfg_dir)
     bind_host, actual_port = server.server_address[0], server.server_address[1]
     public_host = "127.0.0.1" if bind_host in ("0.0.0.0", "::", "") else bind_host
     url = f"http://{public_host}:{actual_port}/"

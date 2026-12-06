@@ -62,6 +62,10 @@ def default_db_path() -> str:
         folder = os.path.join(base, "cyrrus")
         os.makedirs(folder, exist_ok=True)
         result = os.path.join(folder, "memory.db")
+    elif sys.platform == "darwin":
+        folder = os.path.join(os.path.expanduser("~/Library/Application Support"), "Cyrrus")
+        os.makedirs(folder, exist_ok=True)
+        result = os.path.join(folder, "memory.db")
     else:
         base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
         folder = os.path.join(base, "cyrrus")

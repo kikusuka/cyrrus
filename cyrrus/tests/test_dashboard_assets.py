@@ -67,6 +67,9 @@ def _assert_references_resolve(harness, web_root):
     parser.feed(index)
     assert parser.values, "index.html must reference at least one asset"
     for reference in parser.values:
+        if reference.startswith("#"):
+            # A same-page fragment is never fetched, so it is not an asset.
+            continue
         parts = urlsplit(reference)
         assert reference.startswith("/ui/") or parts.scheme or reference.startswith("//"), (
             "index.html has a bare relative reference %r; use /ui/ or an absolute URL"

@@ -14,11 +14,13 @@ import re
 import secrets
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import services, tools
 from .config import (
     get_user_dotenv_path,
+    save_config_file,
     save_user_config,
     update_dotenv,
     validate_config,
@@ -519,16 +521,21 @@ def _apply_config(gateway, validated):
         projector.trace_values = bool(settings["trace_values"])
 
 
-def _persist_config(validated, api_key=None, env_name=None):
+def _persist_config(validated, api_key=None, env_name=None, config_dir=None):
     """Save the per-user config; the key itself only ever reaches .env.
 
     The installed app's working directory is arbitrary, so both files must
     live in the user config directory that ``load_config`` reads at startup.
+    The desktop app passes its own directory, so it wins over the global one.
     """
     try:
-        save_user_config(validated)
+        if config_dir is not None:
+            save_config_file(validated, Path(config_dir) / "cyrrus.config.json")
+        else:
+            save_user_config(validated)
         if api_key is not None:
-            update_dotenv(env_name, api_key, path=get_user_dotenv_path())
+            env_path = Path(config_dir) / ".env" if config_dir is not None else get_user_dotenv_path()
+            update_dotenv(env_name, api_key, path=env_path)
     except OSError as exc:
         raise DashboardError(500, "save_failed", "The configuration could not be saved: %s" % exc)
 
@@ -649,7 +656,12 @@ def _settings_put(gateway, payload):
             validated = validate_config(candidate)
         except (TypeError, ValueError) as exc:
             raise DashboardError(422, "invalid_settings", str(exc))
-        _persist_config(validated, api_key=api_key, env_name=env_name)
+        _persist_config(
+            validated,
+            api_key=api_key,
+            env_name=env_name,
+            config_dir=getattr(gateway, "config_dir", None),
+        )
         _apply_config(gateway, validated)
         if api_key is not None:
             gateway.reload_dotenv()
@@ -729,7 +741,12 @@ def _setup_post(gateway, payload):
             validated = validate_config(candidate)
         except (TypeError, ValueError) as exc:
             raise DashboardError(400, "invalid_setup", str(exc))
-        _persist_config(validated, api_key=api_key or None, env_name=env_name)
+        _persist_config(
+            validated,
+            api_key=api_key or None,
+            env_name=env_name,
+            config_dir=getattr(gateway, "config_dir", None),
+        )
         _apply_config(gateway, validated)
         if api_key:
             gateway.reload_dotenv()

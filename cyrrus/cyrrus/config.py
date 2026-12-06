@@ -72,22 +72,42 @@ DEFAULTS = {
 
 def get_user_config_dir() -> Path:
     """
-    Get the per-user configuration directory.
+    Get the per-user configuration/data directory.
 
-    Windows: %LOCALAPPDATA%\\cyrrus\\ (or ~\\cyrrus if LOCALAPPDATA missing)
-    macOS/Linux: $XDG_DATA_HOME/cyrrus/ or ~/.local/share/cyrrus/
+    Windows: %LOCALAPPDATA%\\Cyrrus\\ (or ~\\Cyrrus if LOCALAPPDATA missing)
+    macOS:   ~/Library/Application Support/Cyrrus/
+    Linux:   $XDG_DATA_HOME/cyrrus/ or ~/.local/share/cyrrus/
 
     The directory is created if it doesn't exist.
     """
     if sys.platform == "win32":
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-        folder = Path(base) / "cyrrus"
+        folder = Path(base) / "Cyrrus"
+    elif sys.platform == "darwin":
+        folder = Path(os.path.expanduser("~/Library/Application Support")) / "Cyrrus"
     else:
         base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
         folder = Path(base) / "cyrrus"
 
     folder.mkdir(parents=True, exist_ok=True)
     return folder
+
+
+def get_logs_dir() -> Path:
+    """Get the per-user logs directory, creating it if missing."""
+    logs = get_user_config_dir() / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    return logs
+
+
+def get_lock_path() -> Path:
+    """Get the per-user single-instance lock file path."""
+    return get_user_config_dir() / "cyrrus.lock"
+
+
+def get_user_dotenv_path() -> Path:
+    """Get the per-user .env file path."""
+    return get_user_config_dir() / ".env"
 
 
 def get_user_config_path() -> Path:
@@ -468,6 +488,8 @@ def update_dotenv(key: str, value: str, path: Optional[Path] = None) -> None:
     """
     if path is None:
         path = Path.cwd() / ".env"
+
+    path.parent.mkdir(parents=True, exist_ok=True)
 
     # Only a real git repository has a .gitignore we own.  In particular the
     # per-user config directory must not sprout one.
