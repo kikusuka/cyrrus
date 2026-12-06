@@ -83,7 +83,7 @@ storage — engine features, not dashboard plumbing.
 | M2.1 Dashboard API | **BUILT**, unreviewed | `dashboard-api@ded90cd`; ⚠ contains +1,714 engine lines → needs split before it can pass gate 3 |
 | M2.2 Dashboard UI | **BUILT**, fails "real backend" requirement | `dashboard-ui@21d7944`; `app.js` falls back to `mock/*.json` on failure; blocking path bug not yet reproduced in this session |
 | M2.3 App shell + installer | **BUILT**, unmerged | `app-shell@b01dbbb`; carries duplicate backend; `--smoke` coverage of served assets not verified |
-| M2.0 Integration spine | **NOT STARTED** | new milestone, `docs/ROADMAP.md` §5 Phase 2 |
+| M2.0 Integration spine | **MERGED on branch**; green on 3.9 and 3.13 existing venvs; fresh-env matrix outstanding | `phase2/integration`: `a2d6202` shell port, `64ffc00` merge, `b89a1fe` scratch untrack; see §7 |
 | M2.4 Release 0.4.0 | **NOT STARTED** | blocked on M2.0–M2.3 and the 0.3.0 changelog backfill |
 | Phase 3 (M3.1–M3.7) | **NOT STARTED** | `bench.py` measures injection only; no answer-accuracy harness exists |
 
@@ -93,12 +93,13 @@ storage — engine features, not dashboard plumbing.
 
 | ID | Defect | Impact | Fixed by |
 |---|---|---|---|
-| D1 | Three parallel forks; `app-shell` re-implements the dashboard backend | Merging as-is duplicates code and conflicts gateway routing | M2.0 |
+| D1 | Three parallel forks; `app-shell` re-implements the dashboard backend | Merging as-is duplicates code and conflicts gateway routing | **FIXED** in `64ffc00` |
 | D2 | Engine changes (+1,714 lines) hidden in a dashboard branch | Engine quality gate skipped; scope rule broken | M2.1 split |
 | D3 | UI silently falls back to `mock/*.json` | Dashboard looks healthy while the API is broken; "verified against mocks" | M2.2 |
 | D4 | `main` still says `0.3.0b6`; no 0.3.0 changelog entry | 0.4.0 would ship from version-lying metadata | M2.4 |
 | D5 | `INSTALL.md` + root README tell users to `pip install --pre` | Wrong advice now that 0.3.0 is latest stable | M2.4 |
 | D6 | Working repository on detached HEAD, 16 linked worktrees, 8 in-repo `.venv*` dirs | Merges can be cut from a stale tree; fresh-environment tests polluted | §8 of ROADMAP (policy); maintainer housekeeping |
+| D7 | `test_installer_binary_mode.py` (2 tests) fails on a Windows host because `install.sh` refuses `MINGW64_NT` by design | Red on this machine, green on the Linux CI matrix; not merge-caused | Needs a Windows skip or a documented limitation |
 
 ---
 
@@ -106,10 +107,13 @@ storage — engine features, not dashboard plumbing.
 
 | Check | Status |
 |---|---|
-| Full suite on 3.9 and 3.13, fresh envs, ± numpy, on any Phase 2 branch | **NOT RUN** (this session was planning/authoring only) |
-| Live gateway + dashboard exercised against the real backend | **NOT RUN** |
+| Full suite on 3.13 (existing venv, not fresh) | **RUN** on `phase2/integration`: `801 passed, 5 skipped, 2 failed` (D7 only) |
+| Full suite on 3.9 (existing venv) | **RUN**: `801 passed, 5 skipped, 2 failed in 771.12s` — same D7 pair |
+| Fine-grained suite after the merge (dashboard/app) | **RUN**: `102 passed in 70.97s` |
+| Fresh virtualenvs, and the ± numpy matrix | **NOT RUN** — the available venvs have no pip; they were built by uv |
+| Live gateway + dashboard exercised against the real backend | **NOT RUN** — dashboard tests drive the gateway in-process, not a separate live server |
 | Installer silent install → `--smoke` → silent uninstall | **NOT RUN** |
-| Wheel/sdist contents proof | **NOT RUN** |
+| Wheel/sdist contents proof | **NOT RUN** — no `pip`/`build` in any available venv on this machine |
 | Download links and SHA-256 sums after release | **NOT RUN** |
 | Five-person install test | **NOT RUN** |
 | Answer-quality benchmark (no memory / dump / recent-N / BM25 / Cyrrus) | **NOT RUN** — harness does not exist |
@@ -117,8 +121,63 @@ storage — engine features, not dashboard plumbing.
 
 ---
 
-## 7. Next action
+## 7. M2.0 run log (pasted output)
 
-Cut and run **M2.0** (`docs/prompts/M2.0-integration.md`), then re-verify M2.1 as two branches.
+Branch `phase2/integration`, base `5a0ae2b`.
+
+```
+64ffc00 merge: integrate dashboard API, UI and desktop shell onto one backend
+a2d6202 feat(app): port the desktop shell onto the dashboard backend
+b89a1fe chore: stop tracking the release7_temp scratch worktree
+53a94f1 docs: add roadmap, progress ledger and the M2.0 milestone prompt
+```
+
+Merge conflicts and how they were resolved:
+
+| File | Conflict | Resolution |
+|---|---|---|
+| `app.py` | add/add | ours (the ported shell, already adapted) |
+| `cli.py` | content | ours (API CLI plus the `app` command) |
+| `dashboard_api.py` | content | ours (canonical API; app-shell's copy dropped) |
+| `config.py` | content | ours (git-root `.gitignore` rule) plus app-shell's `path.parent.mkdir` |
+| `gateway.py` | content ×2 | theirs: `_load_gateway_dotenv(config_dir)` |
+
+Behaviour changes made during the merge, each with a failing test seen first:
+
+1. `cyrrus/cyrrus/web/index.html` — assets moved to `/ui/…`; the canonical asset test refused
+   bare relative references. The test then flagged `href="#main-content"`, so the test now
+   skips same-page fragments (never fetched).
+2. `dashboard_api._persist_config` — takes `config_dir`, so the desktop app's setup writes
+   `cyrrus.config.json` and `.env` beside its own config directory.
+   `test_dashboard_setup_writes_env_to_config_dir` failed before the change.
+
+Suite output:
+
+```
+tests/test_app_command.py tests/test_app_paths.py tests/test_win_tray.py tests/test_dashboard_*.py
+                                  ->  102 passed in 70.97s
+full suite (3.13, .venv313)       ->  801 passed, 5 skipped, 2 failed in 385.76s
+full suite (3.9, .venv39)         ->  801 passed, 5 skipped, 2 failed in 771.12s
+                                      FAILED test_installer_binary_mode.py::test_shell_binary_mode_installs_a_verified_archive
+                                      FAILED test_installer_binary_mode.py::test_shell_binary_mode_rejects_a_bad_checksum
+```
+
+The two failures print `unsupported operating system 'MINGW64_NT-10.0-19045'` from `install.sh`,
+whose guard accepts only `Darwin` and `Linux`. That is the installer's design, not a merge
+artifact, and the test does not exist on `main` to compare against.
+
+Not taken from `app-shell`/`dist-phase2`: the duplicate `dashboard_api.py` and
+`dashboard_static.py`, their duplicate dashboard tests, and the older installer scripts (which
+still pass `--prerelease`, forbidden by this branch's installer contract tests).
+
+## 8. Next action
+
+1. Run M2.0's fresh-venv matrix (3.9/3.13 × ± numpy) before calling it DONE; the shared
+   venvs have no pip, so this needs environments created with uv.
+2. **M2.1 split**: create `engine/dashboard-hooks` holding only the engine hunks (bench +
+   holdouts), so the dashboard API branch stops carrying 1,714 unreviewed engine lines.
+3. **M2.2**: remove the `mock/*.json` fallback in `app.js` (D3) and exercise the dashboard
+   against a live `cyrrus serve`, not the in-process harness.
+
 Nothing in Phase 2 may be marked DONE in this file until its gates in `docs/ROADMAP.md` §6 have
 pasted output.
