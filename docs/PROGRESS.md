@@ -86,7 +86,7 @@ storage — engine features, not dashboard plumbing.
 | M2.3 App shell + installer | **BUILT**, unmerged | `app-shell@b01dbbb`; carries duplicate backend; `--smoke` coverage of served assets not verified |
 | M2.0 Integration spine | **MERGED on branch**; green on 3.9 and 3.13 existing venvs; fresh-env matrix outstanding | `phase2/integration`: `a2d6202` shell port, `64ffc00` merge, `b89a1fe` scratch untrack; see §7 |
 | M2.4 Release 0.4.0 | **NOT STARTED** | blocked on M2.0–M2.3 and the 0.3.0 changelog backfill |
-| Phase 3 (M3.1–M3.7) | **STARTED** — M3.4 cross-key correction retirement landed (`1eb1e7d`) | bench `correction_different_key` stale leaks 1 → 0 with recall unchanged (§7); M3.1 answer-quality harness still absent |
+| Phase 3 (M3.1–M3.7) | **STARTED** — M3.4 correction retirement landed (`1eb1e7d`); M3.2 embedder measured, decision: stays off by default | bench `correction_different_key` stale leaks 1 → 0 with recall unchanged; embeddings reach paraphrase recall 1.000 only where precision collapses (§7); M3.1 harness still absent |
 
 ---
 
@@ -290,6 +290,59 @@ Not done in M3.4: negation facts are still extracted under new keys rather than 
 corrected key, and the dashboard shows a retirement as an ordinary supersession with no distinct
 "retired by correction" label in History.
 
+### M3.2 embeddings measured (2026-12-06, `devtools/bench/embedding_probe.py`)
+
+Model: `BAAI/bge-small-en-v1.5` (ONNX via `fastembed`, the shipping `embeddings` extra), on this
+Windows host, seed 1234. The probe reuses `bench.py`'s scenarios, injection function and scoring,
+so its numbers are comparable with §7; `bench.py` itself is untouched and still stdlib-only.
+
+Paraphrase recall, scenario `paraphrase_no_overlap` (10 probes, zero lexical overlap by
+construction):
+
+| variant | recall | mean tokens | median retrieve ms |
+|---|---|---|---|
+| keyword (default) | **0.000** | 0.0 | 1.4 |
+| embed @ 0.50 | **1.000** | 9.0 | 230 |
+| embed @ 0.60 | **1.000** | 5.2 | 151 |
+| embed @ 0.68 (**shipping default**) | 0.333 | 1.5 | 182 |
+| embed @ 0.75 | 0.167 | 0.7 | 200 |
+
+Precision, each cell `recall / stale leaks / distractor rate`:
+
+| scenario | keyword | embed@0.50 | embed@0.60 | embed@0.68 | embed@0.75 |
+|---|---|---|---|---|---|
+| near_dup_30 | 1.00 / 0 / **0.00** | 1.00 / 0 / 0.80 | 1.00 / 0 / 0.80 | 1.00 / 0 / 0.53 | 1.00 / 0 / 0.53 |
+| updated_fact | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 |
+| topic_switch | 1.00 / **0** / 0.00 | 1.00 / 2 / 0.00 | 1.00 / 1 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 |
+
+**Decision: embeddings stay opt-in, and the shipped `embedding_min_score=0.68` stays.** No
+single threshold buys paraphrase recall without giving up something the keyword path already has:
+0.50–0.60 recovers all ten paraphrases but refills `near_dup_30` with the look-alike noise
+(distractor rate 0.00 → 0.80) and, at 0.50, re-leaks two stale facts on `topic_switch`. At 0.68
+the precision is intact and only 3 of 10 paraphrases land. The default is therefore not the
+problem to tune — the scoring is.
+
+Cost, and the second blocker:
+
+| metric | value |
+|---|---|
+| model load (ms, once per process) | 1,216 (2,063 on the earlier cold run) |
+| keyword load (ms) | 0.1 |
+| facts embedded per second | 29.6 (17.2 on the earlier run) |
+| embedding 200 facts (ms) | 6,757 |
+| vectors persisted | **0 bytes** |
+
+The semantic pass re-embeds **every non-keyword active fact on every query** and persists nothing,
+so per-query cost scales with corpus size: ~200 facts ≈ 7 s per query at the measured throughput,
+and ~1,000 facts ≈ 34 s. That is why the paraphrase latencies are 150–230 ms even on a 10-fact
+session. Embeddings cannot be a default until vectors are cached, not recomputed.
+
+Next step for M3.2, in order: (1) persist fact vectors (schema + migration, industry-standard
+invalidation on rewrite) so only the query is embedded per call; (2) replace the absolute
+threshold with a margin/aggregate rule like `embedding_router.py` already uses, which is designed
+for exactly this precision failure. Re-run this probe after each; the numbers above are the
+baseline to beat.
+
 ## 8. Next action
 
 1. Run M2.0's fresh-venv matrix (3.9/3.13 × ± numpy) before calling it DONE; the shared
@@ -298,8 +351,9 @@ corrected key, and the dashboard shows a retirement as an ordinary supersession 
    holdouts), so the dashboard API branch stops carrying 1,714 unreviewed engine lines.
 3. **M2.2**: the mock fallback is opt-in (`?mock=1`), so nothing to remove; the remaining work is
    the inside-out check — real facts written through the UI, not the in-process harness.
-4. **M3.2**: paraphrase recall is 0.00 in the bench, the largest remaining quality gap now that
-   corrections are retired.
+4. **M3.2 (continued)**: persist fact vectors so retrieval embeds only the query, then replace the
+   absolute threshold with a relative/margin rule. Baseline to beat is in §7: paraphrase recall
+   1.000 only at distractor rate 0.80.
 5. **M3.1**: build the answer-quality harness; `bench.py` still measures injection only.
 
 Nothing in Phase 2 may be marked DONE in this file until its gates in `docs/ROADMAP.md` §6 have
