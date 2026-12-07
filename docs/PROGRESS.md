@@ -406,6 +406,14 @@ skipped, 2 failed in 1807.99s**, the two failures being the pre-existing
 Still unmeasured here: answer quality (M3.1 — this measures injection, not answers), non-English
 paraphrases, and the config-file threshold path.
 
+### Branches pushed (2026-12-07)
+
+`phase2/integration` (`1d05ed4`) and `docs/roadmap-v1` (`1550ec8`) are now on origin; the
+`git ls-remote` SHAs match local HEAD, which satisfies the push check in
+`docs/prompts/M2.0-integration.md`. `origin/main` is still `c369424`, so 44 commits (M2.1
+measurement, M2.2 live check, M3.4 correction retirement, M3.2 probe and retrieval fixes) live on
+the branch and need a PR to land.
+
 ## 8. Next action
 
 1. Run M2.0's fresh-venv matrix (3.9/3.13 × ± numpy) before calling it DONE; the shared
