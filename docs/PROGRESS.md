@@ -86,7 +86,7 @@ storage — engine features, not dashboard plumbing.
 | M2.3 App shell + installer | **BUILT**, unmerged | `app-shell@b01dbbb`; carries duplicate backend; `--smoke` coverage of served assets not verified |
 | M2.0 Integration spine | **MERGED on branch**; green on 3.9 and 3.13 existing venvs; fresh-env matrix outstanding | `phase2/integration`: `a2d6202` shell port, `64ffc00` merge, `b89a1fe` scratch untrack; see §7 |
 | M2.4 Release 0.4.0 | **NOT STARTED** | blocked on M2.0–M2.3 and the 0.3.0 changelog backfill |
-| Phase 3 (M3.1–M3.7) | **NOT STARTED** | `bench.py` measures injection only; no answer-accuracy harness exists |
+| Phase 3 (M3.1–M3.7) | **STARTED** — M3.4 cross-key correction retirement landed (`1eb1e7d`) | bench `correction_different_key` stale leaks 1 → 0 with recall unchanged (§7); M3.1 answer-quality harness still absent |
 
 ---
 
@@ -223,7 +223,8 @@ not be deleted locally because other tools' worktrees hold them; the worktrees w
 | **cyrrus** | **0.900** | **1** | **4.7** | **1.1** |
 
 Known-weak, printed by the harness itself: `paraphrase_no_overlap` (recall 0.00) and
-`correction_different_key` (one stale leak). These are the two failures Phase 3 exists to fix.
+`correction_different_key` (one stale leak). The correction case was fixed the same day (§7,
+M3.4); the paraphrase case is M3.2 and remains open.
 
 Against the benchmark committed in the repo (same seed, same `max_facts`), 8 metrics differ and
 **every difference favours cyrrus or is neutral**: `near_dup_30` distractor rate 0.80 → 0.00 and
@@ -250,14 +251,56 @@ POST facts, no UI token 403  {"code": "missing_ui_token", ...}
 The served index carries the per-process token meta tag and `/ui/` asset paths, and the mock
 fixtures are unreachable without `?mock=1`.
 
+### M3.4 cross-key correction retirement (2026-12-06, `1eb1e7d`)
+
+Failing test first: `tests/test_corrections.py` stored `user_preference=likes pizza`, then
+`user_disliked_food=no longer likes pizza`, and asserted only the second stays active. Before
+the change it failed with:
+
+```
+E   AssertionError: the corrected fact must not stay active: ['user_disliked_food', 'user_preference']
+```
+
+The rule (`cyrrus/corrections.py`) retires an active fact under a *different* key only when the
+new value carries an explicit correction cue and at least 75% of the old value's content words
+reappear in it. Guards, each a test: an unrelated correction ("no longer likes sushi") retires
+nothing; a plain statement ("the pizza oven is broken") retires nothing; another session is
+never touched; same-key supersession is unchanged. Retirement is a supersession — the old row
+keeps its history and gains `invalid_at`, so nothing is deleted silently.
+
+Bench before → after (`cyrrus` only; the other nine scenarios and the three baseline systems
+are byte-identical between the two runs):
+
+| scenario | metric | before | after |
+|---|---|---|---|
+| correction_different_key | stale_leak | 1 | **0** |
+| correction_different_key | injected_tokens | 11.0 | 7.0 |
+| correction_different_key | injected_facts | 2.0 | 1.0 |
+
+The three baseline systems still leak that fact (1 each), which is the contrast the harness
+exists to show. `holdout.py` stayed at `MEAN_RECALL=0.830` — no regression. Full suite on 3.13:
+`807 passed, 5 skipped, 2 failed in 908.07s`; both failures are the environmental
+`tests/test_installer_binary_mode.py` pair that rejects `MINGW64_NT-10.0-19045`.
+`devtools/bench/bench_results.json` was regenerated from this run, so `topic_switch`,
+`near_dup_30` and `correction_different_key` no longer carry `known_weak` flags; that file also
+absorbs the earlier merge improvements, so only the three rows above are attributable to this
+commit. `paraphrase_no_overlap` still carries its flag (recall 0.00) — that is M3.2.
+
+Not done in M3.4: negation facts are still extracted under new keys rather than merged into the
+corrected key, and the dashboard shows a retirement as an ordinary supersession with no distinct
+"retired by correction" label in History.
+
 ## 8. Next action
 
 1. Run M2.0's fresh-venv matrix (3.9/3.13 × ± numpy) before calling it DONE; the shared
    venvs have no pip, so this needs environments created with uv.
 2. **M2.1 split**: create `engine/dashboard-hooks` holding only the engine hunks (bench +
    holdouts), so the dashboard API branch stops carrying 1,714 unreviewed engine lines.
-3. **M2.2**: remove the `mock/*.json` fallback in `app.js` (D3) and exercise the dashboard
-   against a live `cyrrus serve`, not the in-process harness.
+3. **M2.2**: the mock fallback is opt-in (`?mock=1`), so nothing to remove; the remaining work is
+   the inside-out check — real facts written through the UI, not the in-process harness.
+4. **M3.2**: paraphrase recall is 0.00 in the bench, the largest remaining quality gap now that
+   corrections are retired.
+5. **M3.1**: build the answer-quality harness; `bench.py` still measures injection only.
 
 Nothing in Phase 2 may be marked DONE in this file until its gates in `docs/ROADMAP.md` §6 have
 pasted output.
