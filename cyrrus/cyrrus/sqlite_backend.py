@@ -503,6 +503,29 @@ class SQLiteBackend(MemoryBackend):
                 "INSERT INTO facts (session_id, keyword, value, tokens, last_accessed, valid_at) VALUES (?,?,?,?,?,?)",
                 (session_id, keyword, value, tokens, time.time(), now),
             )
+
+            # A correction can arrive under a different key than the fact it
+            # corrects ("likes pizza" then "no longer likes pizza"). Retire the
+            # corrected fact instead of injecting both and contradicting the
+            # user. Supersession, not deletion: history keeps the old row.
+            from .corrections import is_correction, retired_keys
+
+            if is_correction(value):
+                active = conn.execute(
+                    "SELECT keyword, value FROM facts "
+                    "WHERE session_id=? AND invalid_at IS NULL",
+                    (session_id,),
+                ).fetchall()
+                for retired_key in retired_keys(active, keyword, value):
+                    conn.execute(
+                        "UPDATE facts SET invalid_at=? "
+                        "WHERE session_id=? AND keyword=? AND invalid_at IS NULL",
+                        (now, session_id, retired_key),
+                    )
+                    log.info(
+                        "Fact '%s' (session %s) retired by correction under '%s'.",
+                        retired_key, session_id, keyword,
+                    )
             
             if max_facts_per_session is not None:
                 total = conn.execute(

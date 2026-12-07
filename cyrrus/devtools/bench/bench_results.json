@@ -2,7 +2,7 @@
   "disclaimer": "Measures injection quality (which stored facts enter the context), NOT model answer quality. No LLM is called. This harness is written and maintained by the same team as the cyrrus fixes it compares against -- treat cross-system numbers with that bias in mind.",
   "seed": 1234,
   "max_facts": 5,
-  "elapsed_s": 39.9,
+  "elapsed_s": 93.6,
   "results": {
     "updated_fact": {
       "full_dump": {
@@ -145,21 +145,19 @@
       },
       "bm25_all": {
         "recall": 1.0,
-        "stale_leak": 2,
-        "injected_tokens": 33.0,
+        "stale_leak": 0,
+        "injected_tokens": 8.0,
         "distractor_rate": 0.0,
-        "injected_facts": 4.0
+        "injected_facts": 1.0
       },
       "cyrrus": {
         "recall": 1.0,
-        "stale_leak": 2,
-        "injected_tokens": 33.0,
+        "stale_leak": 0,
+        "injected_tokens": 8.0,
         "distractor_rate": 0.0,
-        "injected_facts": 4.0
+        "injected_facts": 1.0
       },
-      "known_weak": [
-        "stale_leak 2 > 0"
-      ]
+      "known_weak": []
     },
     "preference_recall": {
       "full_dump": {
@@ -274,20 +272,18 @@
       "bm25_all": {
         "recall": 1.0,
         "stale_leak": 0,
-        "injected_tokens": 63.3,
-        "distractor_rate": 0.8,
-        "injected_facts": 5.0
+        "injected_tokens": 44.7,
+        "distractor_rate": 0.533,
+        "injected_facts": 3.7
       },
       "cyrrus": {
         "recall": 1.0,
         "stale_leak": 0,
-        "injected_tokens": 63.3,
-        "distractor_rate": 0.8,
-        "injected_facts": 5.0
+        "injected_tokens": 6.0,
+        "distractor_rate": 0.0,
+        "injected_facts": 1.0
       },
-      "known_weak": [
-        "distractor_rate 0.800 >= 0.50 (context mostly noise)"
-      ]
+      "known_weak": []
     },
     "correction_different_key": {
       "full_dump": {
@@ -313,92 +309,90 @@
       },
       "cyrrus": {
         "recall": 1.0,
-        "stale_leak": 1,
-        "injected_tokens": 11.0,
+        "stale_leak": 0,
+        "injected_tokens": 7.0,
         "distractor_rate": 0.0,
-        "injected_facts": 2.0
+        "injected_facts": 1.0
       },
-      "known_weak": [
-        "stale_leak 1 > 0"
-      ]
+      "known_weak": []
     }
   },
   "latency_ms": {
     "1000": {
       "full_dump": {
-        "median_ms": 3.56,
-        "p95_ms": 5.58,
-        "first_call_ms": 17.65,
+        "median_ms": 4.33,
+        "p95_ms": 8.81,
+        "first_call_ms": 54.35,
         "probes": 10
       },
       "recent_n": {
-        "median_ms": 0.14,
-        "p95_ms": 0.17,
-        "first_call_ms": 0.11,
+        "median_ms": 0.19,
+        "p95_ms": 0.28,
+        "first_call_ms": 0.22,
         "probes": 10
       },
       "bm25_all": {
-        "median_ms": 47.81,
-        "p95_ms": 63.8,
-        "first_call_ms": 27.62,
+        "median_ms": 54.3,
+        "p95_ms": 72.43,
+        "first_call_ms": 61.69,
         "probes": 10
       },
       "cyrrus": {
-        "median_ms": 7.9,
-        "p95_ms": 13.69,
-        "first_call_ms": 34.07,
+        "median_ms": 9.58,
+        "p95_ms": 18.79,
+        "first_call_ms": 67.31,
         "probes": 10
       }
     },
     "5000": {
       "full_dump": {
-        "median_ms": 14.92,
-        "p95_ms": 16.77,
-        "first_call_ms": 71.45,
+        "median_ms": 25.67,
+        "p95_ms": 67.92,
+        "first_call_ms": 87.66,
         "probes": 10
       },
       "recent_n": {
-        "median_ms": 0.14,
-        "p95_ms": 0.22,
-        "first_call_ms": 0.22,
+        "median_ms": 0.26,
+        "p95_ms": 0.51,
+        "first_call_ms": 0.25,
         "probes": 10
       },
       "bm25_all": {
-        "median_ms": 178.15,
-        "p95_ms": 202.65,
-        "first_call_ms": 523.51,
+        "median_ms": 434.8,
+        "p95_ms": 635.7,
+        "first_call_ms": 347.34,
         "probes": 10
       },
       "cyrrus": {
-        "median_ms": 20.51,
-        "p95_ms": 31.32,
-        "first_call_ms": 207.33,
+        "median_ms": 35.26,
+        "p95_ms": 78.94,
+        "first_call_ms": 411.04,
         "probes": 10
       }
     },
     "50000": {
       "full_dump": {
-        "median_ms": 169.4,
-        "p95_ms": 203.45,
-        "first_call_ms": 178.0,
+        "median_ms": 455.67,
+        "p95_ms": 735.82,
+        "first_call_ms": 343.22,
         "probes": 10
       },
       "recent_n": {
-        "median_ms": 0.16,
-        "p95_ms": 0.23,
+        "median_ms": 0.22,
+        "p95_ms": 0.26,
         "first_call_ms": 0.23,
         "probes": 10
       },
       "bm25_all": {
-        "median_ms": 2049.96,
-        "p95_ms": 2162.62,
-        "first_call_ms": 1938.68,
+        "median_ms": 5173.46,
+        "p95_ms": 7113.9,
+        "first_call_ms": 5326.21,
         "probes": 10
       },
       "cyrrus": {
-        "median_ms": 184.48,
-        "p95_ms": 299.24,
-        "first_call_ms": 2095.47,
+        "median_ms": 421.37,
+        "p95_ms": 1220.19,
+        "first_call_ms": 6069.78,
         "probes": 10
       }
     }
