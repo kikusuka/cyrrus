@@ -12,7 +12,8 @@ decide whether embeddings can be a default:
   latency       wall time per retrieve, keyword vs embedding
   throughput    facts embedded per second (the cost model: the semantic pass
                 re-embeds every non-keyword fact on EVERY query)
-  storage       bytes persisted for vectors (expected: zero, none are stored)
+  storage       rows and bytes persisted for vectors (the cache is on by
+                default; before it, every query re-encoded the corpus)
   load          model load time, paid once per process
 
 Run:  python devtools/bench/embedding_probe.py
@@ -23,6 +24,7 @@ import argparse
 import asyncio
 import json
 import os
+import sqlite3
 import statistics
 import sys
 import tempfile
@@ -35,7 +37,14 @@ import bench  # noqa: E402  (sibling module, not a package)
 from cyrrus.memory import MemoryVault  # noqa: E402
 
 PARAPHRASE = "paraphrase_no_overlap"
-PRECISION_SCENARIOS = ("near_dup_30", "updated_fact", "topic_switch")
+PRECISION_SCENARIOS = (
+    "near_dup_30",
+    "updated_fact",
+    "topic_switch",
+    "correction_different_key",
+    "preference_recall",
+    "multi_user",
+)
 DEFAULT_MODEL = "BAAI/bge-small-en-v1.5"
 
 
@@ -46,7 +55,7 @@ class _VaultHolder:
         self.vault = vault
 
 
-def _build_vault(db_path, embedding_model=None, min_score=0.68):
+def _build_vault(db_path, embedding_model=None, min_score=0.60):
     """Construct a vault, and report the load cost instead of hiding it."""
     started = time.perf_counter()
     kwargs = {"db_path": db_path}
@@ -63,7 +72,7 @@ def _build_vault(db_path, embedding_model=None, min_score=0.68):
     return vault, (time.perf_counter() - started) * 1000.0
 
 
-async def _replay(steps, db_path, embedding_model=None, min_score=0.68):
+async def _replay(steps, db_path, embedding_model=None, min_score=0.60):
     """Replay one bench scenario through cyrrus only, recording every probe."""
     vault, load_ms = _build_vault(db_path, embedding_model, min_score)
     holder = _VaultHolder(vault)
@@ -98,8 +107,25 @@ async def _replay(steps, db_path, embedding_model=None, min_score=0.68):
                     "latency_ms": elapsed,
                 }
             )
+    vector_stats = _vector_stats(db_path)
     await vault._backend.close()
-    return probes, load_ms
+    return probes, load_ms, vector_stats
+
+
+def _vector_stats(db_path):
+    """Rows and bytes the vector cache actually persisted."""
+    try:
+        conn = sqlite3.connect(db_path)
+        try:
+            rows, dims = conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(dim), 0) FROM fact_vectors"
+            ).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return {"rows": 0, "bytes": 0}
+    # float32 payload plus a small per-row overhead for hash/model/dim.
+    return {"rows": rows, "bytes": rows * (dims * 4 // rows if rows else 0)}
 
 
 async def _measure_throughput(vault, fact_count=200):
@@ -151,17 +177,19 @@ async def main():
 
     with tempfile.TemporaryDirectory() as tmp:
         # --- baseline: the zero-config keyword default ---------------------
-        kw_probes, kw_load = await _replay(
+        kw_probes, kw_load, _kw_vectors = await _replay(
             para["steps"], os.path.join(tmp, "kw.db")
         )
         out["paraphrase"]["keyword"] = _summarise(kw_probes)
         out["cost"]["keyword_load_ms"] = round(kw_load, 1)
 
         # --- embedding at the shipping default, then a threshold sweep -----
-        default_threshold = 0.68 if 0.68 in thresholds else thresholds[0]
+        # The probe's "default" run follows MemoryVault's shipped default.
+        default_threshold = 0.60 if 0.60 in thresholds else thresholds[0]
         emb_probes = None
+        vector_stats = {"rows": 0, "bytes": 0}
         for idx, threshold in enumerate(thresholds):
-            probes, load_ms = await _replay(
+            probes, load_ms, stats = await _replay(
                 para["steps"],
                 os.path.join(tmp, "emb_%d.db" % idx),
                 embedding_model=args.model,
@@ -170,6 +198,7 @@ async def main():
             out["paraphrase"]["embed@%.2f" % threshold] = _summarise(probes)
             if threshold == default_threshold:
                 emb_probes = probes
+                vector_stats = stats
                 out["cost"]["embed_load_ms"] = round(load_ms, 1)
 
         # --- precision: does the embedding pass invent matches? ------------
@@ -179,12 +208,12 @@ async def main():
             scenario = scenarios.get(name)
             if scenario is None:
                 continue
-            kw, _ = await _replay(
+            kw, _, _ = await _replay(
                 scenario["steps"], os.path.join(tmp, "p_%s_kw.db" % name)
             )
             row = {"keyword": _summarise(kw)}
             for idx, threshold in enumerate(thresholds):
-                em, _ = await _replay(
+                em, _, _ = await _replay(
                     scenario["steps"],
                     os.path.join(tmp, "p_%s_%d.db" % (name, idx)),
                     embedding_model=args.model,
@@ -202,7 +231,7 @@ async def main():
         facts_per_second, embed_ms = await _measure_throughput(vault)
         out["cost"]["facts_per_second"] = round(facts_per_second, 1)
         out["cost"]["embed_200_facts_ms"] = round(embed_ms, 1)
-        out["cost"]["vectors_persisted_bytes"] = 0
+        out["cost"]["vectors_persisted"] = vector_stats
         await vault._backend.close()
 
     # ---- report -----------------------------------------------------------
@@ -250,7 +279,11 @@ async def main():
     print("| keyword load (ms) | %.1f |" % cost.get("keyword_load_ms", 0))
     print("| facts embedded per second | %.1f |" % cost["facts_per_second"])
     print("| embedding 200 facts (ms) | %.1f |" % cost["embed_200_facts_ms"])
-    print("| vectors persisted (bytes) | %d |" % cost["vectors_persisted_bytes"])
+    persisted = cost.get("vectors_persisted", {"rows": 0, "bytes": 0})
+    print(
+        "| vectors persisted | %d rows, %d bytes |"
+        % (persisted["rows"], persisted["bytes"])
+    )
     print(
         "\nPer-query semantic cost = (non-keyword active facts) / %.0f facts/s."
         % cost["facts_per_second"]

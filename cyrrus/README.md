@@ -231,9 +231,11 @@ On the next message, relevant facts are retrieved and injected into the system p
 
 **Without:** keyword overlap matching. Fast, zero dependencies, catches most cases.
 
-When an embedder is active, retrieval is **hybrid**: keyword/alias matches (BM25) come first in ranking order, then embedding-only matches with cosine score >= `embedding_min_score` are added, de-duplicated by fact id and capped at the limit. Keyword matches never need an embedding score. Facts failing both are reported as "below threshold" in the trace.
+When an embedder is active, retrieval is **keyword-first with a semantic fallback**: keyword/alias matches (BM25) come back in ranking order under the same relative-score floor the keyword path uses, and only when keyword found nothing does the embedding pass add up to `embedding_max_additions` (default 1) facts scoring at least `embedding_min_score`. Fact vectors are cached in SQLite, so a query encodes only itself, not the whole fact set. Facts failing both are reported as "below threshold" in the trace; facts that cleared the score but were held back by the cap are reported as "beyond embedding cap".
 
-`embedding_min_score` defaults to 0.68, calibrated for BAAI/bge-small-en-v1.5 on a small measurement. Pass a lower value to admit more facts, or a higher one to be stricter:
+Additive mode (`embedding_fallback_only=False`) restores the older behaviour of always adding embedding matches. It measured worse: on a look-alike corpus the nearest neighbour is a look-alike, so additive injection undid the precision the temporal layer provides (see `docs/PROGRESS.md` §7).
+
+`embedding_min_score` defaults to 0.60, measured with BAAI/bge-small-en-v1.5: 1.000 paraphrase recall with zero added distractors or stale facts on six bench scenarios. Pass a lower value to admit more facts, or a higher one to be stricter:
 
 ```python
 memory = MemoryVault(embedder=my_model, embedding_min_score=0.5)
@@ -404,19 +406,25 @@ memory = MemoryVault(embedding_model="BAAI/bge-small-en-v1.5")
 bot = Projector(config, llm_call=my_llm, memory=memory)
 ```
 
-Keyword matches stay first; embedding-only facts are added when cosine
-similarity is at least `embedding_min_score`, de-duplicated and capped at the
-fact limit. If the model cannot load or an embedding call fails, retrieval logs
-one warning and falls back to keywords. **The text of your stored facts is sent
-to the embeddings endpoint you configure. Use a local endpoint such as Ollama
-for private data.** Verified with a deterministic fake
-embedder: a query sharing no words with the stored fact ("which municipality am
-I based in") injected "I live in Porto" through the embedding path only.
+Keyword matches stay first; embedding facts are only added when keyword found
+nothing, at most `embedding_max_additions` of them, when cosine similarity is at
+least `embedding_min_score`. If the model cannot load or an embedding call
+fails, retrieval logs one warning and falls back to keywords. **The text of your
+stored facts is sent to the embeddings endpoint you configure. Use a local
+endpoint such as Ollama for private data.**
 
-This path is opt-in, experimental, not used for the published quality/latency
-numbers, and the recommended model is English. The first use downloads model
-weights. `memory.embedding_min_score` is 0.7 in the shipped config defaults;
-direct `MemoryVault`/`Projector` construction defaults to 0.68.
+Measured with a real model, not a stub: `devtools/bench/embedding_probe.py`
+reports paraphrase recall, distractor rate, stale leaks and per-query cost on
+the same scenarios as the main benchmark. Results and the reasoning behind the
+defaults are in `docs/PROGRESS.md` §7 (M3.2).
+
+This path is opt-in and the recommended model is English. The first use
+downloads model weights. Cost is the reason it is not the default: even with
+cached vectors, each semantic query pays one model call (~0.1 s on the
+measurement host) against ~2 ms for keyword-only retrieval.
+
+`memory.embedding_min_score` is 0.7 in the shipped config-file defaults;
+direct `MemoryVault`/`Projector` construction defaults to 0.60.
 
 ---
 

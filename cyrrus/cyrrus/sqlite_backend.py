@@ -10,6 +10,7 @@ import time
 import logging
 import os
 import sys
+import array
 from collections import OrderedDict
 from typing import List, Dict, Any, Optional
 import asyncio
@@ -19,6 +20,17 @@ from .bm25_index import SessionFactIndex
 
 
 log = logging.getLogger("cyrrus.sqlite_backend")
+
+# float32 vectors: half the bytes of JSON text, and exactly what the models
+# return anyway. The array module keeps this backend dependency-free.
+def _encode_vector(vector) -> bytes:
+    return array.array("f", [float(x) for x in vector]).tobytes()
+
+
+def _decode_vector(blob: bytes) -> List[float]:
+    values = array.array("f")
+    values.frombytes(blob)
+    return values.tolist()
 
 # Safe defaults for the per-session index cache. A long-lived process that
 # touches many sessions would otherwise grow self._indexes without bound.
@@ -418,7 +430,24 @@ class SQLiteBackend(MemoryBackend):
                     # Speeds up touch()/upsert() lookups by (session_id, keyword);
                     # without it each UPDATE scans every row of the session.
                     conn.execute("CREATE INDEX IF NOT EXISTS idx_session_keyword ON facts(session_id, keyword)")
-                    
+
+                    # Optional semantic retrieval caches one vector per fact
+                    # TEXT, not per row: the same text can back many rows, and
+                    # a rewritten value produces a new text (and so a new
+                    # vector) while the superseded one stays valid on disk.
+                    # Kept in its own table so the keyword path and every
+                    # existing schema query are untouched.
+                    conn.execute("""
+                        CREATE TABLE IF NOT EXISTS fact_vectors (
+                            text_hash  TEXT NOT NULL,
+                            model      TEXT NOT NULL,
+                            dim        INTEGER NOT NULL,
+                            vector     BLOB NOT NULL,
+                            created_at REAL,
+                            PRIMARY KEY (text_hash, model)
+                        )
+                    """)
+
                     conn.commit()
                 finally:
                     # Release the connection lock; keep the connection open
@@ -580,6 +609,59 @@ class SQLiteBackend(MemoryBackend):
             ).fetchall()
 
         return await self._execute_with_retry(_retrieve)
+
+    async def get_cached_vectors(
+        self, model: str, text_hashes: List[str], dim: Optional[int] = None
+    ) -> Dict[str, List[float]]:
+        """Return cached fact vectors by text hash, skipping any other dim.
+
+        Used by MemoryVault's semantic pass so a query embeds only itself
+        instead of the whole active set (measured: 6.8 s per query at 200
+        facts before caching).
+        """
+        if not text_hashes:
+            return {}
+        hashes = list(text_hashes)
+
+        def _get(conn):
+            found: Dict[str, List[float]] = {}
+            # Stay well under SQLite's variable limit for large corpora.
+            for start in range(0, len(hashes), 400):
+                chunk = hashes[start:start + 400]
+                placeholders = ",".join("?" * len(chunk))
+                cursor = conn.execute(
+                    "SELECT text_hash, vector, dim FROM fact_vectors "
+                    "WHERE model=? AND text_hash IN (%s)" % placeholders,
+                    (model, *chunk),
+                )
+                for text_hash, blob, stored_dim in cursor.fetchall():
+                    if dim is not None and stored_dim != dim:
+                        continue
+                    found[text_hash] = _decode_vector(blob)
+            return found
+
+        return await self._execute_with_retry(_get)
+
+    async def put_cached_vectors(
+        self, model: str, items: List[tuple]
+    ) -> None:
+        """Persist (text_hash, vector) pairs. Idempotent per (hash, model)."""
+        if not items:
+            return
+        encoded = [
+            (text_hash, model, len(vector), _encode_vector(vector), time.time())
+            for text_hash, vector in items
+        ]
+
+        def _put(conn):
+            conn.executemany(
+                "INSERT OR REPLACE INTO fact_vectors "
+                "(text_hash, model, dim, vector, created_at) VALUES (?,?,?,?,?)",
+                encoded,
+            )
+            conn.commit()
+
+        await self._execute_with_retry(_put)
 
     def _get_or_build_index(self, conn, session_id: str) -> SessionFactIndex:
         """Return the cached index for a session, rebuilding it when absent or

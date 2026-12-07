@@ -86,7 +86,7 @@ storage — engine features, not dashboard plumbing.
 | M2.3 App shell + installer | **BUILT**, unmerged | `app-shell@b01dbbb`; carries duplicate backend; `--smoke` coverage of served assets not verified |
 | M2.0 Integration spine | **MERGED on branch**; green on 3.9 and 3.13 existing venvs; fresh-env matrix outstanding | `phase2/integration`: `a2d6202` shell port, `64ffc00` merge, `b89a1fe` scratch untrack; see §7 |
 | M2.4 Release 0.4.0 | **NOT STARTED** | blocked on M2.0–M2.3 and the 0.3.0 changelog backfill |
-| Phase 3 (M3.1–M3.7) | **STARTED** — M3.4 correction retirement landed (`1eb1e7d`); M3.2 embedder measured, decision: stays off by default | bench `correction_different_key` stale leaks 1 → 0 with recall unchanged; embeddings reach paraphrase recall 1.000 only where precision collapses (§7); M3.1 harness still absent |
+| Phase 3 (M3.1–M3.7) | **STARTED** — M3.4 correction retirement landed (`1eb1e7d`); M3.2 measured and fixed — paraphrase recall 0.000 → 1.000 with precision intact, embeddings still opt-in on cost | bench `correction_different_key` stale leaks 1 → 0 with recall unchanged; embeddings reach paraphrase recall 1.000 only where precision collapses (§7); M3.1 harness still absent |
 
 ---
 
@@ -315,12 +315,12 @@ Precision, each cell `recall / stale leaks / distractor rate`:
 | updated_fact | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 |
 | topic_switch | 1.00 / **0** / 0.00 | 1.00 / 2 / 0.00 | 1.00 / 1 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 |
 
-**Decision: embeddings stay opt-in, and the shipped `embedding_min_score=0.68` stays.** No
-single threshold buys paraphrase recall without giving up something the keyword path already has:
-0.50–0.60 recovers all ten paraphrases but refills `near_dup_30` with the look-alike noise
-(distractor rate 0.00 → 0.80) and, at 0.50, re-leaks two stale facts on `topic_switch`. At 0.68
-the precision is intact and only 3 of 10 paraphrases land. The default is therefore not the
-problem to tune — the scoring is.
+**First-round decision (superseded by M3.2b below, kept because the reasoning still holds):** no
+single threshold buys paraphrase recall without giving up something the keyword path already has.
+0.50–0.60 recovered all ten paraphrases but refilled `near_dup_30` with look-alike noise
+(distractor rate 0.00 → 0.80) and, at 0.50, re-leaked two stale facts on `topic_switch`. At 0.68
+precision was intact and only 3 of 10 paraphrases landed. The constant was not the bug; the
+scoring was — which is what M3.2b then fixed.
 
 Cost, and the second blocker:
 
@@ -337,11 +337,74 @@ so per-query cost scales with corpus size: ~200 facts ≈ 7 s per query at the m
 and ~1,000 facts ≈ 34 s. That is why the paraphrase latencies are 150–230 ms even on a 10-fact
 session. Embeddings cannot be a default until vectors are cached, not recomputed.
 
-Next step for M3.2, in order: (1) persist fact vectors (schema + migration, industry-standard
-invalidation on rewrite) so only the query is embedded per call; (2) replace the absolute
-threshold with a margin/aggregate rule like `embedding_router.py` already uses, which is designed
-for exactly this precision failure. Re-run this probe after each; the numbers above are the
-baseline to beat.
+### M3.2b three retrieval fixes, re-measured (2026-12-06)
+
+Driven by the numbers above, not by preference. Each change has a test in
+`tests/test_memory_embedding_cache.py`; the last two were written failing first.
+
+1. **Fact vectors are cached in SQLite** (`fact_vectors`, keyed by sha256 of the fact *text* plus
+   model name, float32). A rewritten value changes the text and so gets a fresh vector; the
+   superseded one stays cached and reusable. A query now encodes only itself.
+2. **The semantic keyword pass applies `min_relative_score`.** It never did: semantic mode
+   returned weak lexical neighbours the keyword path prunes with a relative floor. This, not the
+   embedding threshold, is why `near_dup_30` injected look-alikes at *every* threshold — which is
+   why the first round's precision numbers looked threshold-independent.
+3. **The embedding pass is a fallback, capped at one fact** (`embedding_max_additions=1`,
+   `embedding_fallback_only=True`). Capping alone was not enough: in a look-alike corpus the
+   nearest neighbour is a look-alike, and `near_dup_30` still injected one on more than half its
+   probes. Running the pass only when keyword found nothing is what made precision clean. Additive
+   mode remains available as `embedding_fallback_only=False` and is documented as measured-worse.
+
+Paraphrase recall after the three fixes:
+
+| variant | recall | mean tokens | median retrieve ms |
+|---|---|---|---|
+| keyword (default) | 0.000 | 0.0 | 1.9 |
+| embed @ 0.50 | 1.000 | 3.9 | 220 |
+| embed @ 0.60 (new default) | **1.000** | 3.9 | 114 |
+| embed @ 0.68 (old default) | 0.333 | 1.5 | 147 |
+| embed @ 0.75 | 0.167 | 0.7 | 106 |
+
+Precision, `recall / stale leaks / distractor rate`, six scenarios:
+
+| scenario | keyword | embed@0.50 | embed@0.60 | embed@0.68 | embed@0.75 |
+|---|---|---|---|---|---|
+| near_dup_30 | 1.00 / 0 / 0.00 | 1.00 / 0 / **0.00** | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 |
+| updated_fact | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 |
+| topic_switch | 1.00 / **0** / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 |
+| correction_different_key | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 |
+| preference_recall | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 |
+| multi_user | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 | 1.00 / 0 / 0.00 |
+
+Every scenario is unchanged from keyword, including the correction and multi-user paths built
+earlier in this phase. With precision no longer the constraint, the threshold could be set on
+recall: **`embedding_min_score` now defaults to 0.60** (direct `MemoryVault`/`Projector`
+construction). The config-file default stays 0.7; that path has not been measured.
+
+Cost after caching:
+
+| metric | value |
+|---|---|
+| model load (ms, once per process) | 1.2–11.3 s (high variance across runs) |
+| facts embedded per second (cold) | 8.5–38.5 |
+| vectors persisted | 12 rows, 18,432 bytes → **1,536 B per 384-dim vector** |
+| first query (cold corpus) | pays one encode per fact |
+| steady-state query | ~106–220 ms vs ~2–4 ms keyword |
+
+Vectors are no longer recomputed, but a semantic query still costs one model call, and on this
+host a single encode is ~100 ms, so caching removed the corpus-size factor (11.6 s → 0.12 s at
+200 facts) and left a fixed ~100 ms floor. That is why embeddings remain **opt-in**: correctness
+is now measured-good, cost is not.
+
+Verification: `tests/test_memory_embedding_cache.py` (7 tests) and
+`tests/test_memory_embedding_hybrid.py` (6) pass on **3.9 (14 passed)** and **3.13**; the full
+suite on 3.13 is **822 passed, 3
+skipped, 2 failed in 1807.99s**, the two failures being the pre-existing
+`tests/test_installer_binary_mode.py` cases that reject `MINGW64_NT-10.0-19045` in `install.sh`
+(unchanged from the previous baseline).
+
+Still unmeasured here: answer quality (M3.1 — this measures injection, not answers), non-English
+paraphrases, and the config-file threshold path.
 
 ## 8. Next action
 
@@ -351,9 +414,9 @@ baseline to beat.
    holdouts), so the dashboard API branch stops carrying 1,714 unreviewed engine lines.
 3. **M2.2**: the mock fallback is opt-in (`?mock=1`), so nothing to remove; the remaining work is
    the inside-out check — real facts written through the UI, not the in-process harness.
-4. **M3.2 (continued)**: persist fact vectors so retrieval embeds only the query, then replace the
-   absolute threshold with a relative/margin rule. Baseline to beat is in §7: paraphrase recall
-   1.000 only at distractor rate 0.80.
+4. **M3.2 close-out**: the measurement and the three fixes are in; what remains is a decision on
+   making embeddings a *suggested* install (still ~100 ms per semantic query on this host), and
+   measuring the config-file threshold path (0.7) that the fixes did not cover.
 5. **M3.1**: build the answer-quality harness; `bench.py` still measures injection only.
 
 Nothing in Phase 2 may be marked DONE in this file until its gates in `docs/ROADMAP.md` §6 have
