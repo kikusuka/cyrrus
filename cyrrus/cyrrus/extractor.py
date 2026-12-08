@@ -140,6 +140,12 @@ _PATTERNS = [
     (r"(?i:i (?:prefer|always use|love using|like using)\s+)([^.,!?\n]{3,50})", "user_preference"),
     (r"(?i:my (?:favorite|preferred)\s+\w+\s+is\s+)([^.,!?\n]{2,40})", "user_preference"),
     (r"(?i:i (?:like|love)\s+)([^.,!?\n]{3,50})", "user_preference"),
+    # Negated preferences are stored as dislikes, not preferences: "I don't
+    # like olives" must never land on user_preference.  The lookahead keeps
+    # trailing "anymore"/"any more" out of the value.
+    (r"(?i:i (?:don't|do not|dont|no longer|never)\s+(?:like|love|liked|liking|loving)\s+)([^.,!?\n]{2,50}?)(?=\s+(?:anymore|any more)\b|[.,!?\n]|$)", "user_dislike"),
+    (r"(?i:i stopped (?:liking|loving)\s+)([^.,!?\n]{2,50}?)(?=\s+(?:anymore|any more)\b|[.,!?\n]|$)", "user_dislike"),
+    (r"(?i:i (?:hate|can't stand|cannot stand|dislike)\s+)([^.,!?\n]{2,50}?)(?=\s+(?:anymore|any more)\b|[.,!?\n]|$)", "user_dislike"),
     (r"(?i:i(?:'m| am) (?:learning|using|coding in|writing in)\s+(python|javascript|typescript|rust|go|java|kotlin|swift|c\+\+|ruby|php|elixir))", "user_language"),
 ]
 

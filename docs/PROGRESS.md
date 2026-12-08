@@ -290,6 +290,61 @@ Not done in M3.4: negation facts are still extracted under new keys rather than 
 corrected key, and the dashboard shows a retirement as an ordinary supersession with no distinct
 "retired by correction" label in History.
 
+### M3.4 spoken corrections + dislike extraction (2026-12-08, `<commit>`)
+
+The gap the first M3.4 pass left: retirement only ran inside `upsert`, so a correction had to
+*produce a fact* to take effect.  Under the regex extractor "I no longer like pizza" returns
+`{}` — nothing was stored, nothing was retired, and "likes pizza" stayed injectable forever.
+Verified before the change:
+
+```
+>>> extract_facts("I no longer like pizza")   # regex tier
+{}
+```
+
+What landed:
+
+- `corrections.retired_keys_for_text()` — the same cue + ≥75% stemmed-overlap rule applied to a
+  raw user sentence, with no incoming key to exclude.  Word forms are stemmed on both sides
+  ("likes"/"like" match).  A question guard (`?` or leading wh-/auxiliary word) means asking
+  *about* a correction never retires anything.
+- `MemoryBackend.retire_by_text()` (ABC, `NotImplementedError` default) + `SQLiteBackend`
+  implementation: supersession via `invalid_at`, index invalidated, per-session only.
+  `MemoryVault.retire_by_text()` degrades to 0 on backends without support.
+- `Projector._shadow_extract` calls it on cue-bearing turns *before* upserting extracted facts,
+  so a fact written this turn can never be retired by its own cue ("actually I live in Porto").
+- The regex extractor now stores negated preferences as `user_dislike` facts ("I don't like
+  olives", "I no longer like pizza", "I hate X", "I stopped liking X"), with a lookahead keeping
+  trailing "anymore" out of the value.  A plain "I like pizza" is still `user_preference`.
+
+Failing tests first: 8 new tests in `tests/test_corrections.py` (spoken retirement with empty
+extraction, word forms, unrelated subject, missing cue, question guard, per-session isolation,
+projector end-to-end, reaffirmed-fact survival, dislike extraction) — all failed before, all
+pass after; 14/14 in the file green.
+
+Bench: new scenario `correction_spoken` runs a real `say` step through `extract_facts` +
+`retire_by_text` (baselines see the same log rows but cannot retire):
+
+| scenario | system | recall | stale_leak | injected_tokens | injected_facts |
+|---|---|---|---|---|---|
+| correction_spoken | cyrrus | 1.000 | **0** | 3.0 | 1.0 |
+| correction_spoken | bm25_all | 1.000 | 1 | 7.0 | 2.0 |
+| correction_spoken | recent_n | 1.000 | 1 | 7.0 | 2.0 |
+| correction_spoken | full_dump | 1.000 | 1 | 7.0 | 2.0 |
+
+Every other cyrrus row is unchanged from the previous run; `holdout.py` stayed at
+`MEAN_RECALL=0.863`.  `bench_results.json` regenerated (41.8s, seed 1234).  Live demo:
+`examples/demo_corrections.py` shows "I like pizza" → "I no longer like pizza" retiring
+`user_preference` (row kept, `invalid_at` set) while `user_dislike=pizza` becomes the only
+injected fact.  Full suites: Python 3.13 `857 passed, 3 skipped, 2 failed in 559.17s`;
+Python 3.9 `856 passed, 4 skipped, 2 failed in 518.13s` — the only failures are the known
+environmental `test_installer_binary_mode` pair that rejects `MINGW64_NT-10.0-19045`
+(reproduced on the untouched baseline).
+
+Still not done in M3.4: History shows a correction-retirement as an ordinary supersession — a
+distinct "retired by correction" label needs a schema column (written proposal, not implemented);
+the optional Mem0-style LLM consolidation and its labelled set remain open.
+
 ### M3.2 embeddings measured (2026-12-06, `devtools/bench/embedding_probe.py`)
 
 Model: `BAAI/bge-small-en-v1.5` (ONNX via `fastembed`, the shipping `embeddings` extra), on this

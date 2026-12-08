@@ -2,7 +2,7 @@
   "disclaimer": "Measures injection quality (which stored facts enter the context), NOT model answer quality. No LLM is called. This harness is written and maintained by the same team as the cyrrus fixes it compares against -- treat cross-system numbers with that bias in mind.",
   "seed": 1234,
   "max_facts": 5,
-  "elapsed_s": 53.81,
+  "elapsed_s": 41.8,
   "results": {
     "updated_fact": {
       "full_dump": {
@@ -316,6 +316,37 @@
       },
       "known_weak": []
     },
+    "correction_spoken": {
+      "full_dump": {
+        "recall": 1.0,
+        "stale_leak": 1,
+        "injected_tokens": 7.0,
+        "distractor_rate": 0.0,
+        "injected_facts": 2.0
+      },
+      "recent_n": {
+        "recall": 1.0,
+        "stale_leak": 1,
+        "injected_tokens": 7.0,
+        "distractor_rate": 0.0,
+        "injected_facts": 2.0
+      },
+      "bm25_all": {
+        "recall": 1.0,
+        "stale_leak": 1,
+        "injected_tokens": 7.0,
+        "distractor_rate": 0.0,
+        "injected_facts": 2.0
+      },
+      "cyrrus": {
+        "recall": 1.0,
+        "stale_leak": 0,
+        "injected_tokens": 3.0,
+        "distractor_rate": 0.0,
+        "injected_facts": 1.0
+      },
+      "known_weak": []
+    },
     "generic_profile": {
       "full_dump": {
         "recall": 1.0,
@@ -351,79 +382,79 @@
   "latency_ms": {
     "1000": {
       "full_dump": {
-        "median_ms": 4.6,
-        "p95_ms": 7.1,
-        "first_call_ms": 34.58,
+        "median_ms": 3.88,
+        "p95_ms": 6.26,
+        "first_call_ms": 154.04,
         "probes": 10
       },
       "recent_n": {
-        "median_ms": 0.19,
-        "p95_ms": 0.23,
-        "first_call_ms": 0.23,
+        "median_ms": 0.15,
+        "p95_ms": 0.17,
+        "first_call_ms": 0.26,
         "probes": 10
       },
       "bm25_all": {
-        "median_ms": 57.29,
-        "p95_ms": 114.69,
-        "first_call_ms": 56.06,
+        "median_ms": 39.12,
+        "p95_ms": 53.41,
+        "first_call_ms": 22.86,
         "probes": 10
       },
       "cyrrus": {
-        "median_ms": 11.5,
-        "p95_ms": 20.96,
-        "first_call_ms": 82.64,
+        "median_ms": 7.05,
+        "p95_ms": 14.69,
+        "first_call_ms": 34.54,
         "probes": 10
       }
     },
     "5000": {
       "full_dump": {
-        "median_ms": 22.6,
-        "p95_ms": 26.9,
-        "first_call_ms": 74.64,
+        "median_ms": 16.81,
+        "p95_ms": 19.46,
+        "first_call_ms": 35.46,
         "probes": 10
       },
       "recent_n": {
-        "median_ms": 0.2,
-        "p95_ms": 0.22,
-        "first_call_ms": 0.21,
+        "median_ms": 0.15,
+        "p95_ms": 0.2,
+        "first_call_ms": 0.14,
         "probes": 10
       },
       "bm25_all": {
-        "median_ms": 255.85,
-        "p95_ms": 341.39,
-        "first_call_ms": 522.11,
+        "median_ms": 124.86,
+        "p95_ms": 142.63,
+        "first_call_ms": 137.8,
         "probes": 10
       },
       "cyrrus": {
-        "median_ms": 29.27,
-        "p95_ms": 63.29,
-        "first_call_ms": 292.43,
+        "median_ms": 15.32,
+        "p95_ms": 53.11,
+        "first_call_ms": 175.14,
         "probes": 10
       }
     },
     "50000": {
       "full_dump": {
-        "median_ms": 263.14,
-        "p95_ms": 421.58,
-        "first_call_ms": 421.58,
+        "median_ms": 139.65,
+        "p95_ms": 227.79,
+        "first_call_ms": 196.12,
         "probes": 10
       },
       "recent_n": {
-        "median_ms": 0.17,
-        "p95_ms": 0.24,
-        "first_call_ms": 0.18,
+        "median_ms": 0.15,
+        "p95_ms": 0.16,
+        "first_call_ms": 0.16,
         "probes": 10
       },
       "bm25_all": {
-        "median_ms": 2442.32,
-        "p95_ms": 3033.1,
-        "first_call_ms": 2797.08,
+        "median_ms": 1331.57,
+        "p95_ms": 2014.16,
+        "first_call_ms": 1816.58,
         "probes": 10
       },
       "cyrrus": {
-        "median_ms": 205.67,
-        "p95_ms": 624.28,
-        "first_call_ms": 2579.44,
+        "median_ms": 131.65,
+        "p95_ms": 619.62,
+        "first_call_ms": 1639.35,
         "probes": 10
       }
     }

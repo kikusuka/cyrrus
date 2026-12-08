@@ -21,6 +21,7 @@ from .knapsack import TokenKnapsack
 from .renderers import display_key
 from .config_validation import validate_config
 from .extractor import extract_facts
+from .corrections import is_correction
 from .data import Slide
 from .providers import StreamChunk
 from .trace import Trace
@@ -1159,6 +1160,16 @@ class Projector:
     async def _shadow_extract(self, user_input: str, session_id: str):
         if not isinstance(user_input, str):
             return
+
+        # A spoken correction ("I no longer like pizza") may extract no fact
+        # at all, so upsert-time retirement never sees it.  Retire matching
+        # active facts from the raw text *before* upserting: anything written
+        # this turn must not be retired by its own cue.
+        if is_correction(user_input):
+            try:
+                await self.memory.retire_by_text(session_id, user_input)
+            except Exception as e:
+                log.warning("Spoken-correction retirement failed (%s).", e)
 
         # No custom extractor provided: built-in only, exactly as today.
         if self._custom_fact_extractor is None:

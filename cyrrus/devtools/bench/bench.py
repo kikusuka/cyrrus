@@ -72,6 +72,8 @@ if _PKG_ROOT not in sys.path:
     sys.path.insert(0, _PKG_ROOT)
 
 from cyrrus.bm25 import bm25_rank_facts  # noqa: E402
+from cyrrus.corrections import is_correction  # noqa: E402
+from cyrrus.extractor import extract_facts  # noqa: E402
 from cyrrus.memory import MemoryVault  # noqa: E402
 
 SEED = 1234
@@ -106,6 +108,19 @@ class FactStore:
         await self.vault.upsert(session, keyword, str(value),
                                 fact_tokens(keyword, value))
         self.log.append((session, keyword, str(value)))
+
+    async def say(self, session: str, text: str):
+        """Simulate a user turn through the real extraction path.
+
+        Mirrors Projector._shadow_extract ordering: spoken-correction
+        retirement runs before the extracted facts are upserted.  Extracted
+        facts are appended to the log so the baseline systems see the same
+        rows cyrrus does (they simply cannot retire anything).
+        """
+        if is_correction(text):
+            await self.vault.retire_by_text(session, text)
+        for keyword, value in (await extract_facts(text)).items():
+            await self.store(session, keyword, value)
 
 
 # --------------------------------------------------------------------------- #
@@ -157,6 +172,11 @@ SYSTEMS = {
 # --------------------------------------------------------------------------- #
 def store_step(session, keyword, value):
     return {"op": "store", "session": session, "keyword": keyword, "value": value}
+
+
+def say_step(session, text):
+    """A user turn run through extract_facts + correction retirement."""
+    return {"op": "say", "session": session, "text": text}
 
 
 def probe_step(session, query, need, forbidden, distractors=()):
@@ -356,7 +376,22 @@ def build_scenarios():
         ],
     })
 
-    # 9. Generic questions (M3.3): "tell me about myself" shares no tokens
+    # 9b. Spoken correction: the user says "I no longer like pizza".  The
+    #     extractor stores user_dislike=pizza and spoken-correction retirement
+    #     removes the stale preference — the full M3.4 path end to end, with
+    #     no hand-planted keys.  Baselines see the same rows but cannot retire.
+    scenarios.append({
+        "name": "correction_spoken",
+        "steps": [
+            store_step("s", "user_preference", "likes pizza"),
+            say_step("s", "I no longer like pizza"),
+            probe_step("s", "do I like pizza?",
+                       need={"user_dislike": "pizza"},
+                       forbidden=[("user_preference", "likes pizza")]),
+        ],
+    })
+
+    # 10. Generic questions (M3.3): "tell me about myself" shares no tokens
     #    with any fact key, so lexical retrieval finds nothing. Profile memory
     #    injects the stable identity facts anyway; the episodic project fact
     #    is planted as a distractor so precision is measured too.
@@ -413,6 +448,8 @@ async def run_scenario(scenario):
         for step in scenario["steps"]:
             if step["op"] == "store":
                 await store.store(step["session"], step["keyword"], step["value"])
+            elif step["op"] == "say":
+                await store.say(step["session"], step["text"])
             elif step["op"] == "probe":
                 for name, inject in SYSTEMS.items():
                     injected = await inject(store, step["session"], step["query"])

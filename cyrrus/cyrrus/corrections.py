@@ -25,6 +25,8 @@ nothing is silently deleted and the dashboard timeline still shows it.
 import logging
 import re
 
+from .stemmer import get_stemmer
+
 log = logging.getLogger("cyrrus.corrections")
 
 # Explicit cues that a statement changes or cancels something previously true.
@@ -73,6 +75,18 @@ _STOPWORDS = frozenset(
 
 _WORD_RE = re.compile(r"[a-z0-9']+")
 
+_QUESTION_START = re.compile(
+    r"^\s*(?:what|why|how|when|where|who|whom|whose|which|do|does|did|"
+    r"is|are|was|were|can|could|would|should|will|may|might)\b",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_question(text: str) -> bool:
+    """Questions *about* a correction must not retire anything."""
+    stripped = text.strip()
+    return stripped.endswith("?") or bool(_QUESTION_START.match(stripped))
+
 
 def is_correction(value: str) -> bool:
     """True when the value explicitly corrects or cancels something."""
@@ -93,6 +107,12 @@ def content_words(text: str) -> set:
     }
 
 
+def _stemmed(text: str) -> set:
+    """Stemmed content words, so 'likes' and 'like' count as the same word."""
+    stemmer = get_stemmer()
+    return {stemmer.stem(word) for word in content_words(text)}
+
+
 def retired_keys(active_facts, keyword: str, value: str) -> list:
     """Keys of active facts that ``value`` corrects.
 
@@ -103,7 +123,7 @@ def retired_keys(active_facts, keyword: str, value: str) -> list:
     if not is_correction(value):
         return []
 
-    new_words = content_words(value)
+    new_words = _stemmed(value)
     if not new_words:
         return []
 
@@ -111,7 +131,35 @@ def retired_keys(active_facts, keyword: str, value: str) -> list:
     for old_key, old_value in active_facts:
         if old_key == keyword:
             continue
-        old_words = content_words(old_value)
+        old_words = _stemmed(old_value)
+        if not old_words:
+            continue
+        overlap = len(old_words & new_words) / len(old_words)
+        if overlap >= RETIRE_OVERLAP:
+            retired.append(old_key)
+    return retired
+
+
+def retired_keys_for_text(active_facts, text: str) -> list:
+    """Keys of active facts that a raw user statement corrects.
+
+    Same cue + overlap rule as :func:`retired_keys`, but the incoming side is
+    a whole sentence ("I no longer like pizza") rather than an extracted fact
+    value, and there is no incoming key to exclude — every active fact is a
+    candidate.  Stems on both sides so "likes"/"like" match.
+    """
+    if _looks_like_question(text):
+        return []
+    if not is_correction(text):
+        return []
+
+    new_words = _stemmed(text)
+    if not new_words:
+        return []
+
+    retired = []
+    for old_key, old_value in active_facts:
+        old_words = _stemmed(old_value)
         if not old_words:
             continue
         overlap = len(old_words & new_words) / len(old_words)

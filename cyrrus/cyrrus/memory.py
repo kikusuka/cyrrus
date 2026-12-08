@@ -225,6 +225,19 @@ class MemoryVault:
             self.max_fact_value_length
         )
 
+    async def retire_by_text(self, session_id: str, text: str) -> int:
+        """Retire active facts that a raw user statement corrects.
+
+        Returns the number of facts retired.  Backends without supersession
+        support simply retire nothing.
+        """
+        validate_session_id(session_id)
+        await self._ensure_initialized()
+        try:
+            return await self._backend.retire_by_text(session_id, text)
+        except NotImplementedError:
+            return 0
+
     async def retrieve(
         self,
         session_id: str,

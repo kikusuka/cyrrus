@@ -866,6 +866,38 @@ class SQLiteBackend(MemoryBackend):
             self._indexes.clear()
             self._index_total_docs = 0
 
+    async def retire_by_text(self, session_id: str, text: str) -> int:
+        """Retire active facts that ``text`` corrects (supersession, not delete)."""
+        from .corrections import retired_keys_for_text
+
+        validate_session_id(session_id)
+
+        def _retire(conn):
+            import datetime
+            now = datetime.datetime.now().isoformat()
+            active = conn.execute(
+                "SELECT keyword, value FROM facts "
+                "WHERE session_id=? AND invalid_at IS NULL",
+                (session_id,),
+            ).fetchall()
+            keys = retired_keys_for_text(active, text)
+            for key in keys:
+                conn.execute(
+                    "UPDATE facts SET invalid_at=? "
+                    "WHERE session_id=? AND keyword=? AND invalid_at IS NULL",
+                    (now, session_id, key),
+                )
+                log.info(
+                    "Fact '%s' (session %s) retired by spoken correction.",
+                    key, session_id,
+                )
+            conn.commit()
+            if keys:
+                self._invalidate_index(session_id)
+            return len(keys)
+
+        return await self._execute_with_retry(_retire)
+
     async def forget_fact(self, session_id: str, key: str) -> bool:
         """Physically delete ALL rows for (session_id, key), including superseded versions."""
         validate_session_id(session_id)
