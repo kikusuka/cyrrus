@@ -918,6 +918,31 @@ class SQLiteBackend(MemoryBackend):
 
         return await self._execute_with_retry(_retire)
 
+    async def retire_fact(self, session_id: str, keyword: str) -> bool:
+        """Soft-retire the active fact for (session_id, keyword)."""
+        validate_session_id(session_id)
+        validate_keyword(keyword)
+
+        def _retire(conn):
+            import datetime
+            now = datetime.datetime.now().isoformat()
+            cursor = conn.execute(
+                "UPDATE facts SET invalid_at=? "
+                "WHERE session_id=? AND keyword=? AND invalid_at IS NULL",
+                (now, session_id, keyword),
+            )
+            retired = cursor.rowcount > 0
+            conn.commit()
+            if retired:
+                self._invalidate_index(session_id)
+                log.info(
+                    "Fact '%s' (session %s) retired by consolidation.",
+                    keyword, session_id,
+                )
+            return retired
+
+        return await self._execute_with_retry(_retire)
+
     async def forget_fact(self, session_id: str, key: str) -> bool:
         """Physically delete ALL rows for (session_id, key), including superseded versions."""
         validate_session_id(session_id)

@@ -202,6 +202,14 @@ async def evaluate(scenarios, model, per_scenario=3, strategy_names=None, verbos
                 if step["op"] == "store":
                     await store.store(step["session"], step["keyword"], step["value"])
                     continue
+                if step["op"] == "say":
+                    await store.say(step["session"], step["text"])
+                    continue
+                if step["op"] == "age":
+                    store.age(step["session"], step["days"], step.get("keywords"))
+                    continue
+                if step["op"] != "probe":
+                    continue
                 if asked >= per_scenario:
                     continue
                 asked += 1

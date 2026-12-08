@@ -44,6 +44,13 @@ DEFAULTS = {
         # every injection, so facts that are actually used never expire.
         # Applies to the default indexed keyword retriever only. 0 disables.
         "fact_ttl_days": 30,
+        # Optional LLM consolidation (M3.4): OFF by default — heuristics
+        # (supersession, spoken-correction retirement, topic expiry) remain
+        # the pipeline. true/"llm" lets the configured model propose
+        # add/update/delete/noop decisions for newly extracted facts.
+        # PRIVACY: fact keys and values are sent to the model endpoint for
+        # those decisions — a second, automatic use of your memories.
+        "consolidation": False,
         # Profile memory (M3.3): stable fact keys injected every turn within a
         # small budget, so generic questions are not answered blind. null
         # means the built-in default set; an empty list disables the channel.
@@ -260,6 +267,12 @@ def validate_config(config: Dict[str, Any]) -> Dict[str, Any]:
                 or value < 0
             ):
                 raise ValueError("memory.fact_ttl_days must be a non-negative number")
+        if "consolidation" in memory and memory["consolidation"] is not None:
+            value = memory["consolidation"]
+            if not isinstance(value, (bool, str)):
+                raise ValueError(
+                    "memory.consolidation must be a boolean or 'llm'/'off'"
+                )
         if "profile_keys" in memory and memory["profile_keys"] is not None:
             keys = memory["profile_keys"]
             if not isinstance(keys, list) or not all(

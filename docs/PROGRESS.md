@@ -341,9 +341,41 @@ Python 3.9 `856 passed, 4 skipped, 2 failed in 518.13s` — the only failures ar
 environmental `test_installer_binary_mode` pair that rejects `MINGW64_NT-10.0-19045`
 (reproduced on the untouched baseline).
 
-Still not done in M3.4: History shows a correction-retirement as an ordinary supersession — a
-distinct "retired by correction" label needs a schema column (written proposal, not implemented);
-the optional Mem0-style LLM consolidation and its labelled set remain open.
+Still not done in M3.4 at that commit: History shows a correction-retirement as an ordinary supersession — a
+distinct "retired by correction" label needs a schema column (written proposal, not implemented).
+
+### M3.4 optional LLM consolidation (2026-12-08, `<pending>`)
+
+The optional half of M3.4: `memory.consolidation` (default **off** — heuristics remain
+the pipeline). `true`/`"llm"` makes the configured chat model review each turn's newly
+extracted facts against the top-5 BM25-related existing facts and propose `add` /
+`update` / `delete` / `noop` per fact (`cyrrus/consolidation.py`). Semantics: `update`
+stores the new value under the existing key (supersession replaces it), `delete`
+soft-retires the target via the new `retire_fact` backend method (history kept, never a
+silent delete), `noop` drops the new fact, and anything unparseable or a failed call
+falls back to plain `add` — fail-open to heuristics, never to data loss. Privacy is
+named plainly in config and module docs: fact keys/values go to the model endpoint for
+decisions — a second, automatic use of memories.
+
+Measured against a 12-case labelled set (`devtools/bench/consolidation_eval.py`,
+oracle arm proves plumbing at 1.000):
+
+| consolidator | accuracy |
+|---|---|
+| oracle (label playback) | 1.000 |
+| qwen2.5-coder:0.5b (only model on this host) | **0.167** |
+
+Honest read: a 0.5B coding model cannot do this job — several responses weren't even
+parseable JSON. The feature is correctly built and correctly off by default; whether a
+larger model clears the bar is unmeasured (needs a bigger model, same caveat as M3.1).
+Tests: `tests/test_consolidation.py` (14: parsing, fail-open, off-by-default, noop/
+update/delete end-to-end, candidate retrieval, config validation). Demo:
+`examples/demo_consolidation.py` (scripted consolidator shows the mechanics).
+M3.4 answer-harness rerun after M3.4+M3.5 (`answers.py`, fixed to understand the new
+`say`/`age` bench ops — it previously crashed on them): 18 questions, cyrrus
+**0.444 accuracy / 0 stale / 72.5 prompt tokens** vs bm25_all 0.444 / 1 stale / 80.6,
+full_dump 0.444 / 1 / 472.4 — cyrrus ties accuracy at the smallest context and is the
+only strategy with zero stale answers again.
 
 ### M3.5 topic expiry + startup warming (2026-12-08, `886cb4c`)
 

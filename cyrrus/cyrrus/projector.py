@@ -264,6 +264,7 @@ class Projector:
         profile_keys: Optional[object] = None,
         profile_max_facts: Optional[int] = None,
         profile_max_tokens: Optional[int] = None,
+        consolidation: Optional[object] = None,
         plugins: Optional[dict] = None,
     ):
         if not asyncio.iscoroutinefunction(llm_call):
@@ -338,6 +339,25 @@ class Projector:
         if profile_max_tokens is None:
             profile_max_tokens = memory_cfg.get("profile_max_tokens")
         fact_ttl_days = memory_cfg.get("fact_ttl_days")
+        # Optional LLM consolidation (M3.4): None falls through to the config
+        # file (memory.consolidation, default off). True/"llm" enables the
+        # built-in LLMConsolidator on this projector's llm_call; an object
+        # with .decide() is used as a custom consolidator (tests/plugins).
+        if consolidation is None:
+            consolidation = memory_cfg.get("consolidation", False)
+        if consolidation in (True, "llm", "on", "true"):
+            from .consolidation import LLMConsolidator
+
+            self._consolidator = LLMConsolidator(llm_call)
+        elif consolidation in (False, None, "off", "false", 0):
+            self._consolidator = None
+        elif hasattr(consolidation, "decide"):
+            self._consolidator = consolidation
+        else:
+            raise ValueError(
+                "consolidation must be bool, 'llm'/'off', or an object "
+                "with decide(new_facts, candidates)"
+            )
 
         if plugins is None:
             plugins = {}
@@ -1164,8 +1184,55 @@ class Projector:
         return normalized
 
     async def _upsert_facts(self, session_id: str, facts: dict):
+        if self._consolidator is not None and facts:
+            facts = await self._apply_consolidation(session_id, facts)
         for key, value in facts.items():
             await self.memory.upsert(session_id, key, str(value), len(str(value).split()))
+
+    async def _apply_consolidation(self, session_id: str, facts: dict) -> dict:
+        """Let the consolidator review new facts against related existing
+        ones (M3.4, opt-in). Returns the facts that should still be stored;
+        delete/update side-effects are applied immediately. Fails open: any
+        error returns the original facts untouched."""
+        try:
+            probe = " ".join(
+                "%s %s" % (key, value) for key, value in facts.items()
+            )
+            related = getattr(self.memory, "related_facts", None)
+            candidates = (
+                await related(session_id, probe, limit=5)
+                if callable(related)
+                else []
+            )
+            decisions = await self._consolidator.decide(dict(facts), candidates)
+        except Exception as exc:
+            log.warning("Consolidation skipped (%s); storing facts as usual.", exc)
+            return facts
+
+        by_new_key = {d["new_key"]: d for d in decisions}
+        out = {}
+        for key, value in facts.items():
+            decision = by_new_key.get(key)
+            if decision is None:
+                out[key] = value  # no decision -> default 'add'
+                continue
+            action = decision["action"]
+            target = decision.get("target_key")
+            if action == "noop":
+                continue
+            if action == "update" and target and target != key:
+                # Store the new value under the existing key so supersession
+                # replaces it; do not also store it under the new key.
+                await self.memory.upsert(
+                    session_id, target, str(value), len(str(value).split())
+                )
+                continue
+            out[key] = value
+            if action == "delete" and target and target != key:
+                retire = getattr(self.memory, "retire_fact", None)
+                if callable(retire):
+                    await retire(session_id, target)
+        return out
 
     async def _shadow_extract(self, user_input: str, session_id: str):
         if not isinstance(user_input, str):

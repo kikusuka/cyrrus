@@ -702,6 +702,49 @@ class MemoryVault:
         ]
 
 
+    async def related_facts(
+        self, session_id: str, text: str, limit: int = 5
+    ) -> List[Dict[str, Any]]:
+        """Top BM25 facts for ``text`` — consolidation candidates (M3.4).
+
+        Returns dicts {key, value, tokens, score} for active facts only.
+        Expiry is NOT applied here: consolidation should see facts the user
+        may still want to correct, including idle ones.
+        """
+        validate_session_id(session_id)
+        await self._ensure_initialized()
+        try:
+            ranked, _dropped = await self._backend.retrieve_ranked(
+                session_id,
+                text,
+                limit=limit,
+                score_threshold=0.0,
+                max_df_fraction=self.max_df_fraction,
+                remove_stopwords=True,
+            )
+        except TypeError:
+            ranked, _dropped = await self._backend.retrieve_ranked(
+                session_id, text, limit=limit, score_threshold=0.0
+            )
+        return [
+            {"key": kw, "value": val, "tokens": tok, "score": float(score)}
+            for score, kw, val, tok in ranked
+        ]
+
+    async def retire_fact(self, session_id: str, keyword: str) -> bool:
+        """Soft-retire one fact by key (invalid_at set, history kept).
+
+        Used by consolidation DELETE decisions — supersession semantics,
+        never a silent delete. Returns True if a row was retired.
+        """
+        validate_session_id(session_id)
+        validate_keyword(keyword)
+        await self._ensure_initialized()
+        try:
+            return await self._backend.retire_fact(session_id, keyword)
+        except NotImplementedError:
+            return False
+
     async def delete_session(self, session_id: str) -> int:
         """
         Delete all facts for a given session. Useful for GDPR compliance

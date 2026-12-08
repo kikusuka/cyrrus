@@ -210,6 +210,20 @@ class MemoryBackend(ABC):
             f"{self.__class__.__name__} does not implement retire_by_text()"
         )
 
+    async def retire_fact(self, session_id: str, keyword: str) -> bool:
+        """
+        Soft-retire the active fact for (session_id, keyword): set
+        ``invalid_at`` so the row keeps its history — supersession
+        semantics, never a silent delete.
+
+        Used by consolidation DELETE decisions (M3.4).
+
+        Returns True if an active row was retired.
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not implement retire_fact()"
+        )
+
     async def forget_fact(self, session_id: str, key: str) -> bool:
         """
         Physically delete ALL rows for (session_id, key), including
