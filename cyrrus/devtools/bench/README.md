@@ -191,3 +191,54 @@ Guidelines:
   large scenarios are the expensive ones.
 - Use a distinct `session` per user when testing isolation; `full_dump` and
   `recent_n` ignore sessions on purpose, which is what surfaces cross-user leaks.
+
+## Answer quality (M3.1, `answers.py`)
+
+`bench.py` measures which facts reach the context. `answers.py` measures what a
+model does with them — the claim "memory actually improves answers", which the
+injection numbers cannot support on their own.
+
+It asks the same scenarios' questions against an OpenAI-compatible endpoint
+(Ollama by default), once per strategy: `no_memory`, `full_dump`, `recent_n`,
+`bm25_all` and `cyrrus`. Answers are graded by **exact rules, never a judge
+model**: every required value must appear in the answer, and no forbidden value
+(superseded, expired, or another user's fact) may appear. Grading is also
+case- and punctuation-insensitive, because copying a value out of the notes is
+the task.
+
+```
+python devtools/bench/answers.py                          # all scenarios, 3 questions each
+python devtools/bench/answers.py --per-scenario 1          # quick, cheap
+python devtools/bench/answers.py --model llama3.2:3b       # any Ollama model
+python devtools/bench/answers.py --scenarios updated_fact,near_dup_30 --json a.json
+```
+
+**Model-gated and honest offline.** With no endpoint answering, it prints
+`NOT RUN` and exits 2. It never reports a score it did not measure, so it is
+safe to run in CI where nothing listens on localhost.
+
+Output columns:
+
+- **correct** — share of questions whose answer contained every required value
+  and no forbidden one.
+- **stale** — answers that reproduced a fact the scenario says must be gone.
+  Scored separately from wrong: a confident stale answer is the failure mode
+  memory exists to prevent.
+- **refused** — the model answered "I don't know". Also separate: a system that
+  always refuses must not look like one that answers wrongly.
+- **prompt tokens** — what the model was actually charged, from the API's
+  `usage`, not an estimate. This is where `full_dump` loses.
+- **median ms** — wall clock per call, endpoint-dependent. Compare systems
+  against each other on the same run; never use these as absolute thresholds.
+
+Limitations, stated rather than buried:
+
+- The default model is whatever is installed locally (`qwen2.5-coder:0.5b` on
+  the machine this was written on) — a 0.5B coding model. Small models refuse
+  and ramble, so absolute accuracy is low and says more about the model than
+  about cyrrus. The cross-system comparison on one run is the signal.
+- Decoding is fixed (`temperature` 0, fixed seed), but a local model is not
+  bit-reproducible across versions. Compare aggregates, not single answers.
+- Exact-match grading is strict by design. An answer that paraphrases the value
+  without containing it is scored `wrong`; that leniency gap is the price of
+  having no judge.

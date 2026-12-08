@@ -4,7 +4,7 @@
 in the session that closed it. Everything else is one of: `BUILT` (exists, unverified),
 `IN PROGRESS`, `NOT STARTED`, or `NOT RUN`. No reconstruction, no remembered numbers.
 
-**Last verified:** 2026-12-06.
+**Last verified:** 2026-12-08.
 
 ---
 
@@ -86,7 +86,7 @@ storage — engine features, not dashboard plumbing.
 | M2.3 App shell + installer | **BUILT**, unmerged | `app-shell@b01dbbb`; carries duplicate backend; `--smoke` coverage of served assets not verified |
 | M2.0 Integration spine | **MERGED on branch**; green on 3.9 and 3.13 existing venvs; fresh-env matrix outstanding | `phase2/integration`: `a2d6202` shell port, `64ffc00` merge, `b89a1fe` scratch untrack; see §7 |
 | M2.4 Release 0.4.0 | **NOT STARTED** | blocked on M2.0–M2.3 and the 0.3.0 changelog backfill |
-| Phase 3 (M3.1–M3.7) | **STARTED** — M3.4 correction retirement landed (`1eb1e7d`); M3.2 measured and fixed — paraphrase recall 0.000 → 1.000 with precision intact, embeddings still opt-in on cost | bench `correction_different_key` stale leaks 1 → 0 with recall unchanged; embeddings reach paraphrase recall 1.000 only where precision collapses (§7); M3.1 harness still absent |
+| Phase 3 (M3.1–M3.7) | **STARTED** — M3.4 correction retirement landed (`1eb1e7d`); M3.2 measured and fixed (paraphrase recall 0.000 → 1.000, precision intact); M3.1 answer harness built and run | bench `correction_different_key` stale leaks 1 → 0; answer harness: cyrrus 0.571 accuracy / 0 stale / 71 prompt tokens vs full_dump 0.500 / 1 stale / 580, identical across two runs (§7) |
 
 ---
 
@@ -403,8 +403,42 @@ skipped, 2 failed in 1807.99s**, the two failures being the pre-existing
 `tests/test_installer_binary_mode.py` cases that reject `MINGW64_NT-10.0-19045` in `install.sh`
 (unchanged from the previous baseline).
 
-Still unmeasured here: answer quality (M3.1 — this measures injection, not answers), non-English
-paraphrases, and the config-file threshold path.
+Still unmeasured here: non-English paraphrases and the config-file threshold path.
+
+### M3.1 answer-quality harness (2026-12-08)
+
+`devtools/bench/answers.py` measures what a model does with each strategy's context, which is the
+claim `bench.py` cannot support. No AI judge: an answer is `correct` only if every value the
+scenario requires appears in it and no value the scenario forbids does; `stale` if a forbidden
+value appears, `refused` if the model declines, `wrong` otherwise. Grading is case- and
+punctuation-insensitive. The harness is model-gated — with no endpoint it prints `NOT RUN` and
+exits 2 — and decoding is fixed (`temperature` 0, seed 1234), so a change in the table means a
+change in the system.
+
+Model: `qwen2.5-coder:0.5b` via Ollama's OpenAI-compatible endpoint — the only model on this host,
+and a 0.5B coding model, so treat absolute accuracy as a property of the model. 14 questions
+(three per scenario where the scenario has that many), 70 graded answers, 122–147 s per run:
+
+| system | correct | stale | refused | prompt tokens | injected tokens | median ms |
+|---|---|---|---|---|---|---|
+| cyrrus | **0.571** | **0** | 4 | **70.8** | 3.9 | 1,033–1,140 |
+| bm25_all | 0.500 | 1 | 3 | 82.5 | 12.7 | 1,577–1,635 |
+| full_dump | 0.500 | 1 | 2 | 580.3 | 3,287.6 | 1,414–1,619 |
+| recent_n | 0.143 | 1 | 6 | 126.4 | 34.9 | 1,244–1,304 |
+| no_memory | 0.000 | 0 | 10 | 66.6 | 0.0 | 1,336–1,355 |
+
+Two runs produced **identical** accuracy, stale, refusal and token counts; only latency moved.
+
+What this does and does not establish:
+
+- **Robust:** cyrrus answered with zero stale facts on all 14 questions while `full_dump`,
+  `bm25_all` and `recent_n` each produced one; `full_dump` burns 8.2× the prompt tokens for a
+  lower score; `recent_n` is near-useless (0.143); `no_memory` scores 0.000 with 10 refusals,
+  which is the harness confirming it can see memory working at all.
+- **Not robust:** 0.571 vs 0.500 is a single question, and with 14 questions on a 0.5B model that
+  difference is noise. Do not claim cyrrus answers better than BM25 from this run.
+- **Required by the brief and still missing:** the three holdout sets written by the reviewer, and
+  a model large enough that its own competence is not the ceiling.
 
 ### Branches pushed (2026-12-07)
 
@@ -425,7 +459,9 @@ the branch and need a PR to land.
 4. **M3.2 close-out**: the measurement and the three fixes are in; what remains is a decision on
    making embeddings a *suggested* install (still ~100 ms per semantic query on this host), and
    measuring the config-file threshold path (0.7) that the fixes did not cover.
-5. **M3.1**: build the answer-quality harness; `bench.py` still measures injection only.
+5. **M3.1 close-out**: the harness exists and its numbers are in §7; what remains is the reviewer's
+   three holdout sets (they must be written outside the builder's reach) and a run on a model big
+   enough that model capacity is not the ceiling — 14 questions on a 0.5B model decides nothing.
 
 Nothing in Phase 2 may be marked DONE in this file until its gates in `docs/ROADMAP.md` §6 have
 pasted output.
