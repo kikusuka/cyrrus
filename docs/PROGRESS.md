@@ -86,7 +86,7 @@ storage — engine features, not dashboard plumbing.
 | M2.3 App shell + installer | **BUILT**, unmerged | `app-shell@b01dbbb`; carries duplicate backend; `--smoke` coverage of served assets not verified |
 | M2.0 Integration spine | **MERGED on branch**; green on 3.9 and 3.13 existing venvs; fresh-env matrix outstanding | `phase2/integration`: `a2d6202` shell port, `64ffc00` merge, `b89a1fe` scratch untrack; see §7 |
 | M2.4 Release 0.4.0 | **NOT STARTED** | blocked on M2.0–M2.3 and the 0.3.0 changelog backfill |
-| Phase 3 (M3.1–M3.7) | **STARTED** — M3.4 correction retirement landed (`1eb1e7d`); M3.2 measured and fixed (paraphrase recall 0.000 → 1.000, precision intact); M3.1 answer harness built and run; **M3.3 profile memory implemented** (this run; commit hash recorded below §7) | bench `correction_different_key` stale leaks 1 → 0; answer harness: cyrrus 0.571 accuracy / 0 stale / 71 prompt tokens vs full_dump 0.500 / 1 stale / 580, identical across two runs (§7); profile: generic-question recall 0.000 → 1.000, holdout 0.830 → 0.863 (§7) |
+| Phase 3 (M3.1–M3.7) | **STARTED** — M3.4 correction retirement landed (`1eb1e7d`); M3.2 measured and fixed (paraphrase recall 0.000 → 1.000, precision intact); M3.1 answer harness built and run; **M3.3 profile memory implemented** (`a00f7fc`) | bench `correction_different_key` stale leaks 1 → 0; answer harness: cyrrus 0.571 accuracy / 0 stale / 71 prompt tokens vs full_dump 0.500 / 1 stale / 580, identical across two runs (§7); profile: generic-question recall 0.000 → 1.000, holdout 0.830 → 0.863 (§7) |
 
 ---
 
@@ -440,7 +440,7 @@ What this does and does not establish:
 - **Required by the brief and still missing:** the three holdout sets written by the reviewer, and
   a model large enough that its own competence is not the ceiling.
 
-### M3.3 profile memory (2026-12-08)
+### M3.3 profile memory (2026-12-08, `a00f7fc`)
 
 Generic questions shared no tokens with fact keys, so BM25 injected nothing —
 the brief's measured "generic questions inject nothing" weakness. The profile
