@@ -36,6 +36,7 @@ TRACE_REASONS = frozenset({
     "top_score",
     "included",
     "pinned",
+    "profile",
     "below_relative_floor",
     "below_threshold",
     "below_limit",
@@ -47,6 +48,7 @@ TRACE_REASONS = frozenset({
 _TRACE_REASON_ALIASES = {
     "included": "included",
     "pinned": "pinned",
+    "profile": "profile",
     "top_score": "top_score",
     "below_relative_floor": "below_relative_floor",
     "below_threshold": "below_threshold",
@@ -446,14 +448,17 @@ def _trace_last(gateway):
     candidates = []
     for index, candidate in enumerate(latest.get("candidates") or [], 1):
         included = bool(candidate.get("included"))
+        mapped = trace_reason(
+            candidate.get("reason") if included
+            else (candidate.get("dropped_reason") or candidate.get("reason")),
+            default="included" if included else "other",
+        )
         if included:
-            reason = "top_score" if index == 1 else trace_reason(
-                candidate.get("reason"), default="included")
+            # top_score labels only a plain retrieval hit; pinned/profile
+            # facts keep their own reason even at rank 1.
+            reason = "top_score" if index == 1 and mapped == "included" else mapped
         else:
-            reason = trace_reason(
-                candidate.get("dropped_reason") or candidate.get("reason"),
-                default="other",
-            )
+            reason = mapped
         candidates.append({
             "rank": index,
             "key": candidate.get("key") or candidate.get("id"),

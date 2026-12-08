@@ -86,7 +86,7 @@ storage — engine features, not dashboard plumbing.
 | M2.3 App shell + installer | **BUILT**, unmerged | `app-shell@b01dbbb`; carries duplicate backend; `--smoke` coverage of served assets not verified |
 | M2.0 Integration spine | **MERGED on branch**; green on 3.9 and 3.13 existing venvs; fresh-env matrix outstanding | `phase2/integration`: `a2d6202` shell port, `64ffc00` merge, `b89a1fe` scratch untrack; see §7 |
 | M2.4 Release 0.4.0 | **NOT STARTED** | blocked on M2.0–M2.3 and the 0.3.0 changelog backfill |
-| Phase 3 (M3.1–M3.7) | **STARTED** — M3.4 correction retirement landed (`1eb1e7d`); M3.2 measured and fixed (paraphrase recall 0.000 → 1.000, precision intact); M3.1 answer harness built and run | bench `correction_different_key` stale leaks 1 → 0; answer harness: cyrrus 0.571 accuracy / 0 stale / 71 prompt tokens vs full_dump 0.500 / 1 stale / 580, identical across two runs (§7) |
+| Phase 3 (M3.1–M3.7) | **STARTED** — M3.4 correction retirement landed (`1eb1e7d`); M3.2 measured and fixed (paraphrase recall 0.000 → 1.000, precision intact); M3.1 answer harness built and run; **M3.3 profile memory implemented** (this run; commit hash recorded below §7) | bench `correction_different_key` stale leaks 1 → 0; answer harness: cyrrus 0.571 accuracy / 0 stale / 71 prompt tokens vs full_dump 0.500 / 1 stale / 580, identical across two runs (§7); profile: generic-question recall 0.000 → 1.000, holdout 0.830 → 0.863 (§7) |
 
 ---
 
@@ -440,6 +440,133 @@ What this does and does not establish:
 - **Required by the brief and still missing:** the three holdout sets written by the reviewer, and
   a model large enough that its own competence is not the ceiling.
 
+### M3.3 profile memory (2026-12-08)
+
+Generic questions shared no tokens with fact keys, so BM25 injected nothing —
+the brief's measured "generic questions inject nothing" weakness. The profile
+channel injects a small set of stable identity facts every turn, bounded and
+explained:
+
+- `memory.profile_keys` — fact keys always considered; default
+  `user_name`, `user_location`, `user_job`, `user_workplace`,
+  `user_preference` (the brief's name/place/role/preferences). `null` in
+  config = default set; `[]` disables the channel.
+- `memory.profile_max_facts` (10) and `memory.profile_max_tokens` (100) bound
+  the channel; profile slides do not compete with episodic facts for the
+  per-turn fact cap and carry priority 900 vs 800.
+- Profile facts are ordinary facts: editable and deletable through the
+  existing dashboard fact endpoints, superseded like any other fact, and
+  traced with the new reason `profile` (contract proposal:
+  `docs/prompts/M3.3-profile-contract.md`; `DASHBOARD_API.md` updated).
+- Rendered as `About the user (profile): …` so the label is visible in the
+  prompt itself, not only in the trace.
+
+Before/after, same store, same queries (baseline = `a115892` worktree):
+
+```
+# BEFORE (a115892)
+'tell me about myself'     -> []
+'what do you know about me?' -> []
+
+# AFTER
+'tell me about myself'     -> [('user_location', 'London'), ('user_name', 'Ada Lovelace'), ('user_preference', 'dark mode')]
+'what do you know about me?' -> [('user_location', 'London'), ('user_name', 'Ada Lovelace'), ('user_preference', 'dark mode')]
+```
+
+`user_project` (not a profile key) stays out — precision is measured, not
+assumed.
+
+Bench (`devtools/bench/bench.py`, seed 1234; new `generic_profile` scenario
+added so the gap is measured, not asserted):
+
+| scenario | system | recall | stale | tokens | facts | distractor |
+|---|---|---|---|---|---|---|
+| generic_profile | cyrrus | **1.000** | 0 | 11.0 | 3.0 | 0.000 |
+| generic_profile | bm25_all | 0.000 | 0 | 0.0 | 0.0 | 0.000 |
+| generic_profile | recent_n | 1.000 | 0 | 16.0 | 4.0 | 0.250 |
+| generic_profile | full_dump | 1.000 | 0 | 16.0 | 4.0 | 0.250 |
+
+The nine pre-existing scenarios are **byte-identical** to the committed
+`bench_results.json` (same seed, same `max_facts`) — profile facts that were
+already retrieved are deduplicated, so nothing is double-injected and no
+scenario's numbers moved. `bench_results.json` regenerated from this run.
+
+Holdout (`devtools/bench/holdout.py`), baseline worktree vs this branch:
+
+```
+BEFORE: MEAN_RECALL=0.830
+        multi_fact_6 'tell me about myself'      rec=0.00 n=0 tok=0  -> []
+        multi_fact_6 'what do you know about me' rec=0.00 n=0 tok=0  -> []
+AFTER:  MEAN_RECALL=0.863
+        multi_fact_6 'tell me about myself'      rec=0.33 n=2 tok=8  -> ['user_job', 'user_name']
+        multi_fact_6 'what do you know about me' rec=0.33 n=2 tok=8  -> ['user_job', 'user_name']
+```
+
+Honest cost: profile facts are injected on *every* turn, so queries that
+previously injected nothing now spend ~2–8 tokens on identity facts (e.g.
+`multi_fact_6` 'what is my name' went 1 fact/2 tok → 2 facts/8 tok, recall
+unchanged at 1.00). `multi_need_3` 'how much can I spend on the trip' still
+scores 0.00 — profile does not fix topical misses.
+
+Answer harness (`devtools/bench/answers.py`, Ollama `qwen2.5-coder:0.5b`,
+16 questions incl. the 2 new generic ones, 80 graded answers, 418 s):
+
+| system | correct | stale | refused | prompt tokens | injected tokens |
+|---|---|---|---|---|---|
+| cyrrus | 0.500 | 0 | 6 | 72.6 | 4.8 |
+| bm25_all | 0.438 | 1 | 5 | 80.5 | 11.1 |
+| full_dump | 0.438 | 1 | 4 | 519.7 | 2878.6 |
+| recent_n | 0.125 | 1 | 8 | 122.6 | 32.6 |
+| no_memory | 0.000 | 0 | 12 | 66.6 | 0.0 |
+
+The 0.5B model **refused all four** generic_profile answers ("I don't know")
+for every strategy including cyrrus — the notes were present but the model
+would not use them. Same ceiling PROGRESS §7 already recorded: 16 questions
+on a 0.5B coding model cannot show answer-level improvement. The injection
+gap is proven; the answer-level claim still needs the reviewer's holdouts and
+a bigger model (M3.1 close-out, unchanged).
+
+Live demo (`cyrrus/examples/demo_profile.py`, Projector + fake LLM): "tell me about myself"
+produced `About the user (profile): location: Porto`, `name: Ada Lovelace`,
+`preference: dark mode` with trace reasons `profile`; "what is the capital of
+France?" sent the same profile facts and correctly omitted the episodic
+Rome-trip fact.
+
+Tests: `tests/test_profile_memory.py` (14 tests, written failing first —
+collection failed on `DEFAULT_PROFILE_KEYS` import) plus one updated test:
+`test_memory_injection.py` turn 3 asserted the *old* contract (unrelated
+queries inject nothing); it now asserts the profile fact is still sent and
+labelled, while the episodic fact stays out. `test_memory_cap.py` and the
+`test_v1.py` label test were updated for the new `(profile)` label and the
+profile channel's exemption from `max_memory_facts` (profile facts have their
+own `profile_max_facts`/`profile_max_tokens` bounds).
+
+Full suite, this branch:
+
+```
+Python 3.13.15 (.venv313): 848 passed, 3 skipped, 2 failed in 972.65s
+Python 3.9.25  (.venv39):  847 passed, 4 skipped, 2 failed in 927.83s
+```
+
+The 2 failures on both are `test_installer_binary_mode.py` shell-binary tests
+that reject `MINGW64_NT-10.0-19045` as an unsupported OS — reproduced
+identically on the clean `a115892` baseline worktree, so they are a
+pre-existing environment limitation (Git Bash), not a regression. Two timing
+flakes seen mid-run (`test_app_paths` env write, `test_dashboard_concurrency`
+0.51 s vs 0.5 s probe threshold) pass in isolation and in the final full runs.
+Numpy-variant and fresh-env matrix: outstanding (CI / release gate).
+
+Contract note: the `profile` trace reason is a closed-set
+addition — proposal at `docs/prompts/M3.3-profile-contract.md`.
+
+Not done in M3.3: profile membership is key-based only (a user cannot mark an
+arbitrary fact as profile without config or a profile key); `user_preference`
+is a single superseded key, so only the latest preference is profiled;
+settings PUT does not expose profile keys (config file only); profile slides
+that arrive via ranked retrieval are exempt from `max_memory_facts` too, so
+the effective profile ceiling is `profile_max_facts` added facts plus any
+profile keys that also ranked (still bounded by the token budget).
+
 ### Branches pushed (2026-12-07)
 
 `phase2/integration` (`1d05ed4`) and `docs/roadmap-v1` (`1550ec8`) are now on origin; the
@@ -462,6 +589,12 @@ the branch and need a PR to land.
 5. **M3.1 close-out**: the harness exists and its numbers are in §7; what remains is the reviewer's
    three holdout sets (they must be written outside the builder's reach) and a run on a model big
    enough that model capacity is not the ceiling — 14 questions on a 0.5B model decides nothing.
+   The M3.3 run added a 15th/16th question pair (`generic_profile`) and confirmed the same
+   ceiling: the 0.5B model refused all four generic answers for every strategy.
+6. **M3.3 close-out**: implementation, contract proposal and measurements are in §7; what
+   remains is the full-suite result on this branch, the reviewer exercising the `profile`
+   trace reason in the dashboard, and a decision on whether profile keys deserve a Settings
+   UI (currently config-file only).
 
 Nothing in Phase 2 may be marked DONE in this file until its gates in `docs/ROADMAP.md` §6 have
 pasted output.

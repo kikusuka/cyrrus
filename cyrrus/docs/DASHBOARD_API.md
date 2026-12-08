@@ -73,6 +73,9 @@ Every candidate `reason` is one of this closed set:
 - `top_score` — the highest-ranked included candidate.
 - `included` — included by retrieval.
 - `pinned` — included because the fact is pinned.
+- `profile` — included by the profile channel (M3.3): a stable identity fact
+  sent every turn regardless of query overlap. Proposal:
+  `docs/prompts/M3.3-profile-contract.md`.
 - `below_relative_floor` — dropped below the top-score-relative floor.
 - `below_threshold` — dropped below the retrieval threshold.
 - `below_limit` — dropped by the per-request fact limit.

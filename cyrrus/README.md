@@ -78,7 +78,7 @@ These numbers come from `devtools/bench` in the source repository (not included 
 - **Gateway token strength:** `gateway.api_key_env` only checks that the incoming bearer token matches; it does **not** enforce a minimum length, and the gateway speaks plain HTTP. Use a long random token, for example `python -c "import secrets; print(secrets.token_urlsafe(32))"`, and terminate TLS in a reverse proxy for anything non-local.
 - **Windows shutdown:** closing the console window or killing the process does not drain pending turns; use Ctrl+C.
 - **Not yet tested:** macOS, and Windows under file-replacement load.
-- **Generic questions such as 'tell me about myself' inject nothing**, because no stored fact matches the words.
+- **Generic questions** such as 'tell me about myself' now get the profile facts (name, location, role, preferences) that are always considered; facts outside the profile keys still need lexical overlap.
 - **Selective injection can drop a relevant fact that scores below half of the best one.** Inspect `/cyrrus/last` to see what was dropped, or lower `memory.min_relative_score`.
 
 ---
@@ -425,6 +425,34 @@ measurement host) against ~2 ms for keyword-only retrieval.
 
 `memory.embedding_min_score` is 0.7 in the shipped config-file defaults;
 direct `MemoryVault`/`Projector` construction defaults to 0.60.
+
+## Profile memory
+
+Generic questions ("tell me about myself", "what do you know about me?") share
+no words with stored fact keys, so relevance retrieval finds nothing. A small
+set of stable identity facts — the **profile** — is therefore injected every
+turn, within a fixed budget, regardless of the query:
+
+```json
+{
+  "memory": {
+    "profile_keys": ["user_name", "user_location", "user_job", "user_workplace", "user_preference"],
+    "profile_max_facts": 10,
+    "profile_max_tokens": 100
+  }
+}
+```
+
+`profile_keys: null` (the default) uses the built-in set above; `[]` disables
+the channel. Profile facts are ordinary facts — you can edit or delete them in
+the dashboard like any other — and each injection is traced with the reason
+`profile`, rendered in the prompt as `About the user (profile): …`.
+
+Measured: on the benchmark's new `generic_profile` scenario, recall went from
+0.000 (nothing injected) to 1.000 with zero distractors, while all nine
+pre-existing scenarios stayed byte-identical. Numbers in `docs/PROGRESS.md` §7
+(M3.3). The honest cost: every turn now spends a few tokens on identity facts
+even when the question is unrelated.
 
 ---
 

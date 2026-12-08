@@ -260,6 +260,9 @@ class Projector:
         trace_values: Optional[bool] = None,
         min_relative_score: Optional[float] = None,
         max_df_fraction: Optional[float] = None,
+        profile_keys: Optional[object] = None,
+        profile_max_facts: Optional[int] = None,
+        profile_max_tokens: Optional[int] = None,
         plugins: Optional[dict] = None,
     ):
         if not asyncio.iscoroutinefunction(llm_call):
@@ -324,6 +327,16 @@ class Projector:
             )
         self.max_df_fraction = float(max_df_fraction)
 
+        # Profile channel (M3.3): None falls through to the config file, then
+        # to MemoryVault's defaults. An empty list disables profile injection.
+        memory_cfg = slides_config.get("memory", {})
+        if profile_keys is None:
+            profile_keys = memory_cfg.get("profile_keys")
+        if profile_max_facts is None:
+            profile_max_facts = memory_cfg.get("profile_max_facts")
+        if profile_max_tokens is None:
+            profile_max_tokens = memory_cfg.get("profile_max_tokens")
+
         if plugins is None:
             plugins = {}
         if not isinstance(plugins, dict):
@@ -373,6 +386,13 @@ class Projector:
             trace_values=self.trace_values,
             min_relative_score=self.min_relative_score,
             max_df_fraction=self.max_df_fraction,
+            profile_keys=profile_keys,
+            profile_max_facts=(
+                10 if profile_max_facts is None else int(profile_max_facts)
+            ),
+            profile_max_tokens=(
+                100 if profile_max_tokens is None else int(profile_max_tokens)
+            ),
             backend=backend_plugin,
             retriever=retriever_name,
         )
@@ -382,6 +402,22 @@ class Projector:
             memory.min_relative_score = self.min_relative_score
         if memory is not None and hasattr(memory, "max_df_fraction"):
             memory.max_df_fraction = self.max_df_fraction
+        if memory is not None and profile_keys is not None and hasattr(
+            memory, "profile_keys"
+        ):
+            memory.profile_keys = profile_keys
+        if (
+            memory is not None
+            and profile_max_facts is not None
+            and hasattr(memory, "profile_max_facts")
+        ):
+            memory.profile_max_facts = int(profile_max_facts)
+        if (
+            memory is not None
+            and profile_max_tokens is not None
+            and hasattr(memory, "profile_max_tokens")
+        ):
+            memory.profile_max_tokens = int(profile_max_tokens)
         if (
             memory is not None
             and retriever_name
@@ -451,7 +487,12 @@ class Projector:
             system_parts.append("")
             for slide in memory_slides_final:
                 raw = slide.content.removeprefix("Fact: ").strip()
-                system_parts.append(f"About the user: {display_key(slide.id)}: {raw}")
+                label = (
+                    "About the user (profile)"
+                    if getattr(slide, "is_profile", False)
+                    else "About the user"
+                )
+                system_parts.append(f"{label}: {display_key(slide.id)}: {raw}")
 
         return "\n".join(system_parts)
 
@@ -709,9 +750,17 @@ class Projector:
         
         # Track original count before capping
         original_memory_count = len(memory_slides)
-        
-        # Cap by max_memory_facts (take top N by relevance/retrieval order)
-        memory_slides = memory_slides[:self.max_memory_facts]
+
+        # Profile facts (M3.3) are always-considered: they do not compete with
+        # episodic facts for the per-turn fact cap. Only ranked facts are
+        # truncated to max_memory_facts.
+        profile_slides = [
+            s for s in memory_slides if getattr(s, "is_profile", False)
+        ]
+        ranked_slides = [
+            s for s in memory_slides if not getattr(s, "is_profile", False)
+        ]
+        memory_slides = profile_slides + ranked_slides[:self.max_memory_facts]
         capped_memory_ids = {s.id for s in memory_slides}
         
         # Track facts dropped by fact cap
@@ -886,7 +935,9 @@ class Projector:
                 sid = "mem_" + item["id"]
                 if item["included"]:
                     if sid in final_fact_ids:
-                        item["reason"] = "included"
+                        # Keep the retrieval reason ("pinned", "profile") when
+                        # there is one; "included" is the generic fallback.
+                        item["reason"] = item.get("reason") or "included"
                     elif sid in capped_memory_ids:
                         item["included"] = False
                         item.pop("reason", None)

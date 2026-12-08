@@ -74,6 +74,7 @@ const S = {
   reasonBelowRelativeFloor: "Score below the relative floor for this request",
   reasonMaxTokens: "Would exceed the token budget",
   reasonSuperseded: "Superseded by a newer value",
+  reasonProfile: "Always-sent profile fact",
 
   /* History */
   historyTitle: "Value history",
@@ -213,6 +214,9 @@ function friendlyReason(reason) {
     below_relative_floor: S.reasonBelowRelativeFloor,
     max_tokens: S.reasonMaxTokens,
     superseded: S.reasonSuperseded,
+    profile: S.reasonProfile,
+    included: "Matched this request",
+    pinned: "Pinned fact",
   };
   return map[reason] || reason.replace(/_/g, " ");
 }

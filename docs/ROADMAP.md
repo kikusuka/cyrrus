@@ -1,6 +1,10 @@
 # Cyrrus Roadmap
 
-**Status:** v1.1, approved 2026-12-06.
+**Status:** v1.2, 2026-12-08 — reconcate with the maintainer's updated master
+brief: Phase 3 re-sequenced (consolidation folded into M3.4, topic expiry and
+startup merged into M3.5), Phase 4 replaced by Knowledge (RAG) and the library
+API, MCP server and several extras dropped, licensing housekeeping added.
+v1.1 was approved 2026-12-06.
 **Source:** the maintainer's master brief (v1), reconciled against a verified audit of this
 repository. Where the brief and the repository disagreed, this file follows the repository and
 records the difference in §10.
@@ -26,7 +30,8 @@ on your machine — through one local address your apps point at — and you can
 
 ### 1.3 Non-goals for the 1.0 cycle
 
-Cloud accounts, team sync, being an LLM, replacing vector databases.
+Cloud accounts, team sync, being an LLM, replacing vector databases, and being
+a memory or context server for other AI assistants (no MCP server — decided).
 
 ---
 
@@ -55,7 +60,8 @@ Cloud accounts, team sync, being an LLM, replacing vector databases.
 | Non-developers will install and use it | Five-person install test, watched silently | M2.4 |
 | Local-only is a selling point | Ask the same five people | M2.4 |
 | Embeddings are worth their weight | Paraphrase recall and cost with a real embedder | M3.2 |
-| MCP/agent reach matters | Read-only server first; see if the maintainer's own agents use it | M4.1 |
+| A library API is useful in real harnesses | The maintainer's own LLM harness is the first customer | M4.2 |
+| Local document search (RAG) matters to users | Ship it small, watch whether the maintainer and testers use it | M4.1 |
 
 ---
 
@@ -66,9 +72,10 @@ address. A dashboard shows what Cyrrus remembers per app and per person, why eac
 not sent, and lets them edit, export and delete. Memory is good: it finds paraphrases, knows the
 profile of the user, retires outdated and corrected facts, and forgets old topics. It works on
 Windows, macOS and Linux, in Docker and on a Raspberry Pi. Developers can swap storage and
-retrieval through documented plugins and use it from any MCP client. It is signed, documented,
+retrieval through documented plugins, embed Cyrrus as a library in their own LLM harness, and
+point it at their own documents (local RAG). It is signed, documented,
 security-reviewed, upgrades safely from every released version, and has a written stability
-promise for its config, its HTTP API and its plugin interface.
+promise for its config, its HTTP API, its library API and its plugin interface.
 
 ---
 
@@ -174,48 +181,46 @@ checksum is verified.
 app → uninstall with nothing left behind, and the five-person test is written up with what each
 person did, unprompted.
 
-### Phase 3 · Memory quality [0.5.0] — the engine becomes demonstrably better
+### Phase 3 · Prove and improve memory [0.5.0] — the engine becomes demonstrably better
 
 | # | Milestone | Gate |
 |---|---|---|
-| M3.1 | **Answer-quality benchmark.** Stdlib harness over any OpenAI-compatible model (local Ollama by default, model-gated so CI stays offline). Exact-answer questions, no AI judge. Scenarios: updated facts, buried facts, paraphrase, generic questions, corrections, topic switches, multi-user isolation. Compares no memory / full dump / recent-N / BM25 / Cyrrus on answer accuracy and tokens. Three holdout sets written by the reviewer and kept out of the builders' reach. | Published table; harness runnable by anyone |
-| M3.2 | **Hybrid retrieval, measured.** Real embedder (Ollama endpoint plus a small local model); paraphrase recall, latency, storage cost; default decided and published | Numbers for on and off |
-| M3.3 | **Profile memory.** Small always-considered profile (name, location, role, preferences); user-editable in the dashboard | "tell me about myself" works |
-| M3.4 | **Corrections and negation.** "I no longer like pizza", "actually it's Porto": retire matching facts across keys, shown in History, never silently deleted | Before/after on correction scenarios |
-| M3.5 | **Topic expiry** in the main path, with measured effect on topic-switch scenarios | Before/after table |
-| M3.6 | **Extraction quality.** Measure the heuristic extractor on a labelled set; optional opt-in LLM-assisted extraction via the user's own model, with the privacy note | Precision/recall, opt-in only |
-| M3.7 | **Startup and scale.** Warm the index at startup by default; relative performance checks only (never absolute wall-clock thresholds) | Relative numbers on 50k facts |
+| M3.1 | **Answer-quality benchmark.** Stdlib harness over any OpenAI-compatible model (local Ollama by default, model-gated so CI stays offline). Exact-answer questions, no AI judge. Scenarios: updated facts, buried facts, paraphrase, generic questions, corrections, topic switches, multi-user isolation. Compares no memory / full dump / recent-N / BM25 / Cyrrus on answer accuracy and tokens. Three holdout sets written by the reviewer and kept out of the builders' reach. **This is also the evaluation harness for every later phase.** | Published table; harness runnable by anyone |
+| M3.2 | **Hybrid retrieval, measured.** Real embedder (Ollama endpoint plus a small local model); paraphrase recall, latency, storage cost; the default decided from the numbers and published | Numbers for on and off |
+| M3.3 | **Profile memory.** A small always-considered profile of stable facts (name, place, role, preferences) so generic questions ("tell me about myself") work; editable in the dashboard | "tell me about myself" works |
+| M3.4 | **Corrections, negation and consolidation.** "I no longer like pizza", "actually it's Porto": retire matching facts across keys, visible in History, never silent. *Optional* Mem0-style consolidation: the user's own model proposes add / update / delete / no-op decisions for new facts (opt-in, with the privacy note); heuristics remain the default; measured against a labelled set | Before/after on correction scenarios |
+| M3.5 | **Topic expiry and startup.** Topic expiry in the main path with measured effect on topic-switch scenarios; index warmed at startup by default; relative performance checks only (never absolute wall-clock thresholds) | Before/after table; relative numbers on 50k facts |
 
 **Phase 3 acceptance:** a published benchmark table with every system compared, honest
 limitations, and no regression on the existing bench or the holdouts.
 
-### Phase 4 · Reach [0.6.0]
+### Phase 4 · Knowledge (RAG) and the library [0.6.0]
 
 | # | Milestone | Notes |
 |---|---|---|
-| M4.1 | **MCP server** | Read-only first, then opt-in writes. Each client's configuration format verified from its official documentation; anything unverified is marked |
-| M4.2 | **macOS and Linux apps** | Menu-bar/tray or service; Homebrew; systemd unit; AppImage or `.deb`. Notarization needs a paid Apple account — record the decision |
-| M4.3 | **Plugin ecosystem** | Documentation, template repository, conformance suite, two first-party plugins (e.g. vector-search retriever, second storage backend) |
-| M4.4 | **Import and export** | Versioned, documented portable memory format; imports from chat exports whose formats are verified from official docs |
-| M4.5 | **Multi-app profiles** | Per app, per person, sharing rules — in the dashboard |
+| M4.1 | **Document knowledge base (local RAG).** Ingest files and folders (text and markdown built in; PDF through an optional extra), chunking, hybrid retrieval over the same candidate pipeline, a separate token budget slice, citations in the trace, a dashboard page to add and remove sources, a privacy note, and document text treated as untrusted data. Evaluated on a small question set with known answers | Ship it small; watch real use |
+| M4.2 | **Stable library API for harnesses.** `remember`, `recall`, `context_for(messages)`; sync and async; history compaction and token budgeting as library functions; documented and versioned; dogfooded by the maintainer's own LLM harness — the first customer | The riskiest Phase 4 assumption is tested here |
+| M4.3 | **Compatibility matrix.** A tested list of popular OpenAI-compatible apps that work with the gateway, each with setup notes taken from its official documentation; apps we could not verify are not listed | Verification from official docs only |
 
 ### Phase 5 · Trust and 1.0 [0.7 → 1.0]
 
 | # | Milestone |
 |---|---|
 | M5.1 | Code signing (research free open-source options first) |
-| M5.2 | Security review and threat model (gateway, dashboard, plugin loading, secrets, installers) |
+| M5.2 | Security review and threat model (gateway, dashboard, plugin loading, document ingestion, secrets, installers) |
 | M5.3 | Accessibility audit of the dashboard (keyboard, contrast, screen reader) and fixes |
 | M5.4 | Documentation site and README overhaul, matching the Breezy Labs brand |
 | M5.5 | Upgrade tests from every released version (database, config, plugins) |
-| M5.6 | Stability promise: versioned config schema, HTTP API v1, plugin interface, deprecation policy |
+| M5.6 | Stability promise: versioned config schema, HTTP API v1, library API, plugin interface, deprecation policy |
 | M5.7 | 1.0: release candidate, rehearsal, stable |
+
+*On demand only (when real users ask):* macOS and Linux app shells, a second storage backend.
 
 ### Parked
 
-* Terminal UI — design system and screens exist on a branch; revisit as power-user mode after
-  the dashboard ships.
-* Electron/Tauri app — not needed.
+Dropped for efficiency: MCP server (Cyrrus is not a context provider for other assistants),
+chat-history importers, multi-app profiles, first-party plugin packs, Electron/Tauri. The
+terminal UI stays archived on its branch (power-user mode, revisit only if asked).
 
 ---
 
@@ -291,18 +296,42 @@ A milestone is done only when all of these are shown:
 
 ## 9. Decisions
 
-| # | Decision | Recommendation | Status |
-|---|---|---|---|
-| 1 | Promise in §1.1, and "everyday user first" as priority | Keep, naming the mechanism (one local address); everyday-user-first also makes M3 visible | **Recommended, awaiting confirmation** |
-| 2 | Windows-first for the app until Phase 4 | Yes, with Docker parity kept in CI so self-hosters do not regress | **Recommended, awaiting confirmation** |
-| 3 | Phase 3 (quality) before Phase 4 (reach) | Yes — with M2.0 integration first, so benchmarks run on a single-backend tree | **Recommended, awaiting confirmation** |
-| 4 | Licensing through 1.0 | Stay AGPL-3.0 to 1.0; publish the adoption cost as a known limitation; decide relicensing after 1.0 with real usage data | **Recommended, awaiting confirmation** |
-| 5 | Hard "no" features | Proposed: no cloud sync, no telemetry, no hosted account — ever. Everything else stays reversible | **Recommended, awaiting confirmation** |
+**Made (maintainer, 2026-12-08):**
+
+* Licence is AGPL-3.0 until a dual-licensing arrangement exists.
+* Roadmap kept lean: MCP server and the other parked extras cut.
+* RAG (M4.1) and Mem0-style consolidation (M4.4→M3.4) added; the maintainer's own LLM
+  harness is the first library customer.
+
+**Assumed unless the maintainer objects:** the promise in §1.1; everyday user first;
+Windows-first for the app until real demand elsewhere; memory quality (Phase 3) before
+knowledge/RAG (Phase 4).
+
+**Licensing housekeeping** (not legal advice; confirm with a lawyer before relying on it):
+dual licensing later requires owning, or having a licence to relicense, every contribution.
+So from the first outside pull request, require a Contributor License Agreement (or an
+explicit relicensing grant), keep a list of third-party dependencies and their licences,
+and keep copyright headers consistent.
 
 ---
 
 ## 10. Change log for this document
 
+* **v1.2 (2026-12-08)** — reconciled with the maintainer's updated master brief:
+  * Phase 3 renamed "Prove and improve memory" and re-sequenced to five
+    milestones: M3.4 gains optional Mem0-style consolidation (opt-in, user's own
+    model, privacy note; heuristics stay default), M3.5 merges topic expiry and
+    startup/scale, and the standalone extraction-quality milestone (old M3.6)
+    is dropped — its opt-in LLM extraction idea lives on inside M3.4's
+    consolidation only if it survives measurement.
+  * Phase 4 replaced: MCP server dropped (decided); new M4.1 local RAG, M4.2
+    stable library API (`remember`/`recall`/`context_for`), M4.3 compatibility
+    matrix verified from official docs. Chat-history importers, multi-app
+    profiles and first-party plugin packs moved to parked.
+  * Phase 5: M5.2 threat model gains document ingestion; M5.6 stability promise
+    gains the library API; macOS/Linux shells and second backend become
+    on-demand only.
+  * §9 rewritten as Made/Assumed plus the CLA/relicensing housekeeping note.
 * **v1.1 (2026-12-06)** — reconciled with the audit in `PROGRESS.md` §1–§3:
   * Phase 2 re-sequenced; **M2.0 integration spine added** (three parallel forks, duplicate
     backend in `app-shell`).

@@ -356,6 +356,28 @@ def build_scenarios():
         ],
     })
 
+    # 9. Generic questions (M3.3): "tell me about myself" shares no tokens
+    #    with any fact key, so lexical retrieval finds nothing. Profile memory
+    #    injects the stable identity facts anyway; the episodic project fact
+    #    is planted as a distractor so precision is measured too.
+    scenarios.append({
+        "name": "generic_profile",
+        "steps": [
+            store_step("s", "user_name", "Ada Lovelace"),
+            store_step("s", "user_location", "London"),
+            store_step("s", "user_preference", "dark mode"),
+            store_step("s", "user_project", "cyrrus memory engine"),
+            probe_step("s", "tell me about myself",
+                       need={"user_name": "Ada Lovelace",
+                             "user_location": "London",
+                             "user_preference": "dark mode"},
+                       forbidden=[], distractors=["user_project"]),
+            probe_step("s", "what do you know about me?",
+                       need={"user_name": "Ada Lovelace"},
+                       forbidden=[], distractors=["user_project"]),
+        ],
+    })
+
     return scenarios
 
 

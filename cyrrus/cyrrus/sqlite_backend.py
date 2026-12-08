@@ -12,7 +12,7 @@ import os
 import sys
 import array
 from collections import OrderedDict
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Iterable
 import asyncio
 import threading
 from .backend import MemoryBackend, validate_session_id, validate_keyword
@@ -609,6 +609,31 @@ class SQLiteBackend(MemoryBackend):
             ).fetchall()
 
         return await self._execute_with_retry(_retrieve)
+
+    async def active_facts_for_keys(
+        self, session_id: str, keys: Iterable[str]
+    ) -> List[tuple]:
+        """Active facts for a session restricted to the given keywords.
+
+        Used by the profile channel (M3.3), which needs the stable identity
+        facts every turn without scanning the whole session corpus. Returns
+        ``(keyword, value, tokens)`` rows ordered by keyword for determinism.
+        """
+        validate_session_id(session_id)
+        clean = [k for k in keys if isinstance(k, str) and k.strip()]
+        if not clean:
+            return []
+
+        def _get(conn):
+            placeholders = ",".join("?" * len(clean))
+            return conn.execute(
+                "SELECT keyword, value, tokens FROM facts "
+                "WHERE session_id=? AND invalid_at IS NULL "
+                "AND keyword IN (%s) ORDER BY keyword" % placeholders,
+                (session_id, *clean),
+            ).fetchall()
+
+        return await self._execute_with_retry(_get)
 
     async def get_cached_vectors(
         self, model: str, text_hashes: List[str], dim: Optional[int] = None

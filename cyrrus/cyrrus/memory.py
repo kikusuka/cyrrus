@@ -13,6 +13,19 @@ from .trace import Trace
 
 log = logging.getLogger("cyrrus.memory")
 
+# Stable identity facts that are injected every turn, within a small budget,
+# regardless of query overlap (M3.3). Generic questions like "tell me about
+# myself" share no tokens with fact keys, so BM25 alone finds nothing. The
+# set is deliberately small — one active fact per key — and configurable via
+# ``profile_keys``; an empty list disables the channel entirely.
+DEFAULT_PROFILE_KEYS = frozenset({
+    "user_name",
+    "user_location",
+    "user_job",
+    "user_workplace",
+    "user_preference",
+})
+
 
 def _text_hash(text: str) -> str:
     """Cache key for a fact's vector: the text itself, not the fact row."""
@@ -63,6 +76,9 @@ class MemoryVault:
         max_df_fraction: float = 0.5,
         retriever: object = None,
         retriever_config: Optional[dict] = None,
+        profile_keys: Optional[Iterable[str]] = None,
+        profile_max_facts: int = 10,
+        profile_max_tokens: int = 100,
     ):
         self.max_facts_per_session = max_facts_per_session
         self.max_fact_value_length = max_fact_value_length
@@ -97,6 +113,14 @@ class MemoryVault:
         self.pinned_keys = set(pinned_keys or ())
         self.max_df_fraction = float(max_df_fraction)
         self.last_retrieval_trace: Optional[Trace] = None
+
+        # Profile channel (M3.3): stable facts injected every turn. ``None``
+        # selects DEFAULT_PROFILE_KEYS; an empty iterable disables it.
+        self.profile_keys = profile_keys
+        self.profile_max_facts = int(profile_max_facts)
+        self.profile_max_tokens = int(profile_max_tokens)
+        if self.profile_max_facts < 0 or self.profile_max_tokens < 0:
+            raise ValueError("profile_max_facts and profile_max_tokens must be >= 0")
 
         # Optional Retriever plugin. None keeps the backend's indexed BM25
         # path (the zero-config default). A string is resolved through the
@@ -143,6 +167,21 @@ class MemoryVault:
         # Initialize the backend (synchronous for SQLite, wrapped in backend if needed)
         # We'll lazy-initialize on first operation to avoid async issues in __init__
         self._initialized = False
+
+    @property
+    def profile_keys(self):
+        """Fact keys always considered for injection (empty set = disabled)."""
+        return self._profile_keys
+
+    @profile_keys.setter
+    def profile_keys(self, value):
+        if value is None:
+            self._profile_keys = set(DEFAULT_PROFILE_KEYS)
+        else:
+            self._profile_keys = {
+                key for key in value
+                if isinstance(key, str) and key.strip()
+            }
 
     def _try_load_numpy(self):
         try:
@@ -353,12 +392,81 @@ class MemoryVault:
                 for _, kw, val, tok in kept
             ]
 
+        slides = await self._merge_profile_slides(session_id, slides, trace_obj)
+
         self.last_retrieval_trace = trace_obj
         if slides:
             touched = [s.id.replace("mem_", "") for s in slides]
             await self._backend.touch(session_id, touched)
 
         return slides
+
+    async def _profile_rows(self, session_id: str) -> list:
+        """Active (keyword, value, tokens) rows whose key is a profile key.
+
+        Uses the backend's targeted query when it has one; custom backends
+        fall back to filtering ``retrieve_current``.
+        """
+        method = getattr(self._backend, "active_facts_for_keys", None)
+        if method is not None:
+            return await method(session_id, sorted(self._profile_keys))
+        rows = await self._backend.retrieve_current(session_id, limit=None)
+        return [row for row in rows if row[0] in self._profile_keys]
+
+    async def _merge_profile_slides(
+        self, session_id: str, slides: list, trace: Optional[Trace]
+    ) -> list:
+        """Add profile facts retrieval would otherwise miss (M3.3).
+
+        Profile facts are injected every turn, bounded by ``profile_max_facts``
+        and ``profile_max_tokens``, so generic questions ("tell me about
+        myself") are not answered blind. A profile fact that already ranked is
+        not duplicated; it is only flagged ``is_profile``. New injections are
+        traced with reason ``"profile"`` and prepended so identity facts lead
+        the context. Ranked slides keep their own reasons — a fact sent
+        because it matched the query is not relabelled.
+        """
+        if (
+            not self._profile_keys
+            or self.profile_max_facts < 1
+            or self.profile_max_tokens < 1
+        ):
+            return slides
+
+        present = set()
+        for slide in slides:
+            if slide.id.startswith("mem_"):
+                key = slide.id[len("mem_"):]
+                present.add(key)
+                if key in self._profile_keys:
+                    slide.is_profile = True
+
+        rows = await self._profile_rows(session_id)
+        added = []
+        used_tokens = 0
+        for kw, val, tok in rows:
+            if kw in present:
+                continue
+            if len(added) >= self.profile_max_facts:
+                break
+            if used_tokens + tok > self.profile_max_tokens:
+                continue
+            added.append(Slide(
+                id=f"mem_{kw}",
+                type="memory",
+                content=f"Fact: {val}",
+                tokens=tok,
+                # Above the 800 episodic-fact priority: identity outranks
+                # topical recall when the token budget gets tight.
+                priority=900,
+                is_profile=True,
+            ))
+            present.add(kw)
+            used_tokens += tok
+            if trace is not None:
+                trace.add_fact(kw, 0.0, val, True, reason="profile")
+
+        return added + slides
 
     async def _embed_fact_texts(self, fact_texts: list, dim: int) -> list:
         """Vectors for fact texts, encoding only the ones not already cached.

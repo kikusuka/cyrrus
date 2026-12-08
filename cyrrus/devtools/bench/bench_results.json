@@ -2,7 +2,7 @@
   "disclaimer": "Measures injection quality (which stored facts enter the context), NOT model answer quality. No LLM is called. This harness is written and maintained by the same team as the cyrrus fixes it compares against -- treat cross-system numbers with that bias in mind.",
   "seed": 1234,
   "max_facts": 5,
-  "elapsed_s": 93.6,
+  "elapsed_s": 53.81,
   "results": {
     "updated_fact": {
       "full_dump": {
@@ -315,84 +315,115 @@
         "injected_facts": 1.0
       },
       "known_weak": []
+    },
+    "generic_profile": {
+      "full_dump": {
+        "recall": 1.0,
+        "stale_leak": 0,
+        "injected_tokens": 16.0,
+        "distractor_rate": 0.25,
+        "injected_facts": 4.0
+      },
+      "recent_n": {
+        "recall": 1.0,
+        "stale_leak": 0,
+        "injected_tokens": 16.0,
+        "distractor_rate": 0.25,
+        "injected_facts": 4.0
+      },
+      "bm25_all": {
+        "recall": 0.0,
+        "stale_leak": 0,
+        "injected_tokens": 0.0,
+        "distractor_rate": 0.0,
+        "injected_facts": 0.0
+      },
+      "cyrrus": {
+        "recall": 1.0,
+        "stale_leak": 0,
+        "injected_tokens": 11.0,
+        "distractor_rate": 0.0,
+        "injected_facts": 3.0
+      },
+      "known_weak": []
     }
   },
   "latency_ms": {
     "1000": {
       "full_dump": {
-        "median_ms": 4.33,
-        "p95_ms": 8.81,
-        "first_call_ms": 54.35,
+        "median_ms": 4.6,
+        "p95_ms": 7.1,
+        "first_call_ms": 34.58,
         "probes": 10
       },
       "recent_n": {
         "median_ms": 0.19,
-        "p95_ms": 0.28,
-        "first_call_ms": 0.22,
+        "p95_ms": 0.23,
+        "first_call_ms": 0.23,
         "probes": 10
       },
       "bm25_all": {
-        "median_ms": 54.3,
-        "p95_ms": 72.43,
-        "first_call_ms": 61.69,
+        "median_ms": 57.29,
+        "p95_ms": 114.69,
+        "first_call_ms": 56.06,
         "probes": 10
       },
       "cyrrus": {
-        "median_ms": 9.58,
-        "p95_ms": 18.79,
-        "first_call_ms": 67.31,
+        "median_ms": 11.5,
+        "p95_ms": 20.96,
+        "first_call_ms": 82.64,
         "probes": 10
       }
     },
     "5000": {
       "full_dump": {
-        "median_ms": 25.67,
-        "p95_ms": 67.92,
-        "first_call_ms": 87.66,
+        "median_ms": 22.6,
+        "p95_ms": 26.9,
+        "first_call_ms": 74.64,
         "probes": 10
       },
       "recent_n": {
-        "median_ms": 0.26,
-        "p95_ms": 0.51,
-        "first_call_ms": 0.25,
+        "median_ms": 0.2,
+        "p95_ms": 0.22,
+        "first_call_ms": 0.21,
         "probes": 10
       },
       "bm25_all": {
-        "median_ms": 434.8,
-        "p95_ms": 635.7,
-        "first_call_ms": 347.34,
+        "median_ms": 255.85,
+        "p95_ms": 341.39,
+        "first_call_ms": 522.11,
         "probes": 10
       },
       "cyrrus": {
-        "median_ms": 35.26,
-        "p95_ms": 78.94,
-        "first_call_ms": 411.04,
+        "median_ms": 29.27,
+        "p95_ms": 63.29,
+        "first_call_ms": 292.43,
         "probes": 10
       }
     },
     "50000": {
       "full_dump": {
-        "median_ms": 455.67,
-        "p95_ms": 735.82,
-        "first_call_ms": 343.22,
+        "median_ms": 263.14,
+        "p95_ms": 421.58,
+        "first_call_ms": 421.58,
         "probes": 10
       },
       "recent_n": {
-        "median_ms": 0.22,
-        "p95_ms": 0.26,
-        "first_call_ms": 0.23,
+        "median_ms": 0.17,
+        "p95_ms": 0.24,
+        "first_call_ms": 0.18,
         "probes": 10
       },
       "bm25_all": {
-        "median_ms": 5173.46,
-        "p95_ms": 7113.9,
-        "first_call_ms": 5326.21,
+        "median_ms": 2442.32,
+        "p95_ms": 3033.1,
+        "first_call_ms": 2797.08,
         "probes": 10
       },
       "cyrrus": {
-        "median_ms": 421.37,
-        "p95_ms": 1220.19,
-        "first_call_ms": 6069.78,
+        "median_ms": 205.67,
+        "p95_ms": 624.28,
+        "first_call_ms": 2579.44,
         "probes": 10
       }
     }

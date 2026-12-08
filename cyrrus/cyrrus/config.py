@@ -39,6 +39,12 @@ DEFAULTS = {
         # Number of most-recently-used sessions whose retrieval index the
         # gateway warms in a background thread at startup. 0 disables warm-up.
         "warmup_sessions": 0,
+        # Profile memory (M3.3): stable fact keys injected every turn within a
+        # small budget, so generic questions are not answered blind. null
+        # means the built-in default set; an empty list disables the channel.
+        "profile_keys": None,
+        "profile_max_facts": 10,
+        "profile_max_tokens": 100,
     },
     "context": {
         "renderer": "default",  # "default" or "compact"
@@ -241,6 +247,19 @@ def validate_config(config: Dict[str, Any]) -> Dict[str, Any]:
         if "warmup_sessions" in memory and memory["warmup_sessions"] is not None:
             if not isinstance(memory["warmup_sessions"], int) or memory["warmup_sessions"] < 0:
                 raise ValueError("memory.warmup_sessions must be a non-negative integer")
+        if "profile_keys" in memory and memory["profile_keys"] is not None:
+            keys = memory["profile_keys"]
+            if not isinstance(keys, list) or not all(
+                isinstance(key, str) and key.strip() for key in keys
+            ):
+                raise ValueError(
+                    "memory.profile_keys must be a list of non-empty strings"
+                )
+        for name in ("profile_max_facts", "profile_max_tokens"):
+            if name in memory and memory[name] is not None:
+                value = memory[name]
+                if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                    raise ValueError("memory.%s must be a non-negative integer" % name)
 
     # Validate context section
     if "context" in normalized:

@@ -507,6 +507,9 @@ class Gateway:
             trace_values=memory.get("trace_values", False),
             min_relative_score=memory.get("min_relative_score", 0.5),
             max_df_fraction=memory.get("max_df_fraction", 0.5),
+            profile_keys=memory.get("profile_keys"),
+            profile_max_facts=memory.get("profile_max_facts"),
+            profile_max_tokens=memory.get("profile_max_tokens"),
             plugins=self.config.get("plugins") or {},
         )
 
