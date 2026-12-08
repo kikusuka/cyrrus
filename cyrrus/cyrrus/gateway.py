@@ -458,13 +458,14 @@ class Gateway:
         """Optionally warm retrieval indexes for the most-recently-used
         sessions on a background daemon thread.
 
-        Gated by ``memory.warmup_sessions`` (0 = disabled, the default). Never
-        blocks startup or request handling: the thread is a daemon, does its
-        own bounded work under the backend's connection lock, and swallows any
-        error. Silently skipped for backends without warm-up support.
+        Gated by ``memory.warmup_sessions`` (0 = disabled; default is 8,
+        matching the built-in config default). Never blocks startup or
+        request handling: the thread is a daemon, does its own bounded work
+        under the backend's connection lock, and swallows any error.
+        Silently skipped for backends without warm-up support.
         """
         try:
-            count = int(self.config.get("memory", {}).get("warmup_sessions", 0) or 0)
+            count = int(self.config.get("memory", {}).get("warmup_sessions", 8) or 0)
         except (TypeError, ValueError):
             count = 0
         if count <= 0:

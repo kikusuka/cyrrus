@@ -703,11 +703,11 @@ class SQLiteBackend(MemoryBackend):
                 self._indexes.move_to_end(session_id)
                 return entry["index"]
         rows = conn.execute(
-            "SELECT keyword, value, tokens FROM facts "
+            "SELECT keyword, value, tokens, last_accessed FROM facts "
             "WHERE session_id=? AND invalid_at IS NULL ORDER BY last_accessed DESC",
             (session_id,),
         ).fetchall()
-        index = SessionFactIndex([(r[0], r[1], r[2]) for r in rows])
+        index = SessionFactIndex([(r[0], r[1], r[2], r[3]) for r in rows])
         with self._index_lock:
             self._index_put(session_id, index, current_dv)
         return index
@@ -722,6 +722,7 @@ class SQLiteBackend(MemoryBackend):
         max_df_fraction: float = 0.5,
         remove_stopwords: bool = True,
         with_terms: bool = False,
+        min_last_accessed: Optional[float] = None,
     ):
         """BM25-rank all active facts for a session using a cached
         per-session inverted index.
@@ -733,6 +734,10 @@ class SQLiteBackend(MemoryBackend):
 
         ``explain=True`` adds a bounded, score-ordered candidate list for
         tracing (see :meth:`SessionFactIndex.rank`).
+
+        ``min_last_accessed`` is an epoch-seconds cutoff for topic expiry:
+        matching facts last touched before it are excluded with reason
+        "expired" (see :meth:`SessionFactIndex.rank`).
         """
         validate_session_id(session_id)
 
@@ -746,6 +751,7 @@ class SQLiteBackend(MemoryBackend):
                 max_df_fraction=max_df_fraction,
                 remove_stopwords=remove_stopwords,
                 with_terms=with_terms,
+                min_accessed=min_last_accessed,
             )
 
         return await self._execute_with_retry(_work)
@@ -810,6 +816,20 @@ class SQLiteBackend(MemoryBackend):
             # re-stamped the post-commit data_version onto the cached index,
             # which absorbed a concurrent external supersede without a rebuild
             # and pinned retrieval to the stale value (P0).
+            #
+            # The cached index is NOT rebuilt (own commits do not bump
+            # data_version), so refresh its per-fact access timestamps too —
+            # otherwise topic expiry (M3.5) would judge facts by the times
+            # they had when the index was built, not when they were last
+            # actually injected.
+            with self._index_lock:
+                entry = self._indexes.get(session_id)
+                if entry is not None:
+                    idx = entry["index"]
+                    for kw in keywords:
+                        pos = idx.kw_index.get(kw)
+                        if pos is not None:
+                            idx.accessed[pos] = now
 
         await self._execute_with_retry(_touch)
     

@@ -337,6 +337,7 @@ class Projector:
             profile_max_facts = memory_cfg.get("profile_max_facts")
         if profile_max_tokens is None:
             profile_max_tokens = memory_cfg.get("profile_max_tokens")
+        fact_ttl_days = memory_cfg.get("fact_ttl_days")
 
         if plugins is None:
             plugins = {}
@@ -394,6 +395,9 @@ class Projector:
             profile_max_tokens=(
                 100 if profile_max_tokens is None else int(profile_max_tokens)
             ),
+            fact_ttl_days=(
+                None if fact_ttl_days is None else float(fact_ttl_days)
+            ),
             backend=backend_plugin,
             retriever=retriever_name,
         )
@@ -419,6 +423,12 @@ class Projector:
             and hasattr(memory, "profile_max_tokens")
         ):
             memory.profile_max_tokens = int(profile_max_tokens)
+        if (
+            memory is not None
+            and fact_ttl_days is not None
+            and hasattr(memory, "fact_ttl_days")
+        ):
+            memory.fact_ttl_days = float(fact_ttl_days)
         if (
             memory is not None
             and retriever_name

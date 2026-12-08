@@ -38,7 +38,12 @@ DEFAULTS = {
         "trace_values": False,
         # Number of most-recently-used sessions whose retrieval index the
         # gateway warms in a background thread at startup. 0 disables warm-up.
-        "warmup_sessions": 0,
+        "warmup_sessions": 8,
+        # Topic expiry (M3.5): facts not injected within this many days stop
+        # being injected (they are never deleted). last_accessed refreshes on
+        # every injection, so facts that are actually used never expire.
+        # Applies to the default indexed keyword retriever only. 0 disables.
+        "fact_ttl_days": 30,
         # Profile memory (M3.3): stable fact keys injected every turn within a
         # small budget, so generic questions are not answered blind. null
         # means the built-in default set; an empty list disables the channel.
@@ -247,6 +252,14 @@ def validate_config(config: Dict[str, Any]) -> Dict[str, Any]:
         if "warmup_sessions" in memory and memory["warmup_sessions"] is not None:
             if not isinstance(memory["warmup_sessions"], int) or memory["warmup_sessions"] < 0:
                 raise ValueError("memory.warmup_sessions must be a non-negative integer")
+        if "fact_ttl_days" in memory and memory["fact_ttl_days"] is not None:
+            value = memory["fact_ttl_days"]
+            if (
+                not isinstance(value, (int, float))
+                or isinstance(value, bool)
+                or value < 0
+            ):
+                raise ValueError("memory.fact_ttl_days must be a non-negative number")
         if "profile_keys" in memory and memory["profile_keys"] is not None:
             keys = memory["profile_keys"]
             if not isinstance(keys, list) or not all(

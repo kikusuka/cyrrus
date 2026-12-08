@@ -122,6 +122,33 @@ class FactStore:
         for keyword, value in (await extract_facts(text)).items():
             await self.store(session, keyword, value)
 
+    def age(self, session: str, days: float, keywords=None):
+        """Simulate elapsed time: backdate last_accessed for a session's facts.
+
+        Writes through a second connection so cyrrus's cross-connection
+        staleness detection (PRAGMA data_version) rebuilds the index with the
+        new access times — the same thing that happens when another process
+        touches the store. keywords=None ages every fact in the session.
+        """
+        cutoff = time.time() - days * 86400.0
+        conn = sqlite3.connect(self.db_path)
+        try:
+            if keywords:
+                placeholders = ",".join("?" * len(keywords))
+                conn.execute(
+                    "UPDATE facts SET last_accessed=? "
+                    "WHERE session_id=? AND keyword IN (%s)" % placeholders,
+                    (cutoff, session, *keywords),
+                )
+            else:
+                conn.execute(
+                    "UPDATE facts SET last_accessed=? WHERE session_id=?",
+                    (cutoff, session),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
 
 # --------------------------------------------------------------------------- #
 # Injection strategies -> list of (keyword, value) pairs
@@ -147,7 +174,8 @@ async def inject_bm25_all(store: FactStore, session: str, query: str):
 
 
 async def inject_cyrrus(store: FactStore, session: str, query: str):
-    # Real cyrrus default: BM25 relevance over all active facts, capped.
+    # Real cyrrus default: indexed BM25 with relative-score floor, profile
+    # channel and topic expiry (fact_ttl_days), capped.
     slides = await store.vault.retrieve(session, query, limit=MAX_FACTS)
     pairs = []
     for s in slides:
@@ -177,6 +205,12 @@ def store_step(session, keyword, value):
 def say_step(session, text):
     """A user turn run through extract_facts + correction retirement."""
     return {"op": "say", "session": session, "text": text}
+
+
+def age_step(session, days, keywords=None):
+    """Simulate elapsed time so facts grow idle past fact_ttl_days."""
+    return {"op": "age", "session": session, "days": days,
+            "keywords": keywords}
 
 
 def probe_step(session, query, need, forbidden, distractors=()):
@@ -232,14 +266,10 @@ def build_scenarios():
                                 forbidden=[], distractors=fill_kws))
         scenarios.append({"name": "buried_%d" % n, "steps": steps})
 
-    # 3. Topic switch with old-topic expiry. The conversation moves from
-    #    travel planning (topic A) to dinner planning (topic B); after the
-    #    switch a topic-B query must NOT re-inject the stale topic-A facts.
-    #    cyrrus has no temporal/topic expiry -- it is lexical BM25 over all
-    #    active facts -- so any token shared across topics ("plan", "the")
-    #    pulls the old-topic facts back into the context. cyrrus is expected
-    #    to fail here (known-weak, stale_leak > 0); every strategy compared
-    #    fails the same way because none of them model topic expiry.
+    # 3. Topic switch: the conversation moves from travel planning (topic A)
+    #    to dinner planning (topic B); a topic-B query must NOT re-inject the
+    #    stale topic-A facts. cyrrus's relative-score floor already drops them
+    #    here (measured stale_leak 0); every dump-style strategy leaks them.
     scenarios.append({
         "name": "topic_switch",
         "steps": [
@@ -250,6 +280,26 @@ def build_scenarios():
             store_step("s", "user_dinner", "plan a dinner party on Saturday"),
             store_step("s", "user_recipe", "cook a lasagna for the party"),
             probe_step("s", "help me plan the dinner",
+                       need={"user_dinner": "plan a dinner party on Saturday"},
+                       forbidden=[("user_trip", "plan a trip to Rome in May"),
+                                  ("user_hotel",
+                                   "book a hotel near the Colosseum")]),
+        ],
+    })
+
+    # 3b. Topic expiry (M3.5): the travel facts have not been injected for
+    #     40 days (> fact_ttl_days=30), so even though the probe query shares
+    #     MORE tokens with them than with the dinner facts, cyrrus must not
+    #     inject them. Baselines have no idle-expiry concept and leak them.
+    scenarios.append({
+        "name": "topic_expiry",
+        "steps": [
+            store_step("s", "user_trip", "plan a trip to Rome in May"),
+            store_step("s", "user_hotel", "book a hotel near the Colosseum"),
+            age_step("s", 40, keywords=["user_trip", "user_hotel"]),
+            store_step("s", "user_dinner", "plan a dinner party on Saturday"),
+            store_step("s", "user_recipe", "cook a lasagna for the party"),
+            probe_step("s", "plan the Rome trip dinner",
                        need={"user_dinner": "plan a dinner party on Saturday"},
                        forbidden=[("user_trip", "plan a trip to Rome in May"),
                                   ("user_hotel",
@@ -450,6 +500,8 @@ async def run_scenario(scenario):
                 await store.store(step["session"], step["keyword"], step["value"])
             elif step["op"] == "say":
                 await store.say(step["session"], step["text"])
+            elif step["op"] == "age":
+                store.age(step["session"], step["days"], step.get("keywords"))
             elif step["op"] == "probe":
                 for name, inject in SYSTEMS.items():
                     injected = await inject(store, step["session"], step["query"])

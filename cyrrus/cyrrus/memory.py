@@ -4,6 +4,7 @@ import hashlib
 import logging
 import os
 import re
+import time
 from typing import Optional, List, Dict, Any, Iterable
 from .data import Slide
 from .backend import MemoryBackend, validate_session_id, validate_keyword
@@ -79,6 +80,7 @@ class MemoryVault:
         profile_keys: Optional[Iterable[str]] = None,
         profile_max_facts: int = 10,
         profile_max_tokens: int = 100,
+        fact_ttl_days: Optional[float] = 30.0,
     ):
         self.max_facts_per_session = max_facts_per_session
         self.max_fact_value_length = max_fact_value_length
@@ -121,6 +123,20 @@ class MemoryVault:
         self.profile_max_tokens = int(profile_max_tokens)
         if self.profile_max_facts < 0 or self.profile_max_tokens < 0:
             raise ValueError("profile_max_facts and profile_max_tokens must be >= 0")
+
+        # Topic expiry (M3.5): facts whose last_accessed is older than this
+        # many days stop being injected. last_accessed is refreshed by touch()
+        # on every injection, so stable facts that are actually used never
+        # expire; idle facts do. Facts are never deleted — they remain in the
+        # store and stay visible in History/export. None selects the default
+        # (30 days); 0 disables expiry. Applies to the default indexed keyword
+        # retriever; custom retriever plugins and the opt-in semantic path
+        # do not enforce it.
+        self.fact_ttl_days = (
+            30.0 if fact_ttl_days is None else float(fact_ttl_days)
+        )
+        if self.fact_ttl_days < 0:
+            raise ValueError("fact_ttl_days must be >= 0")
 
         # Optional Retriever plugin. None keeps the backend's indexed BM25
         # path (the zero-config default). A string is resolved through the
@@ -315,6 +331,11 @@ class MemoryVault:
                     )
                 term_meta = {}
             else:
+                min_accessed = (
+                    time.time() - self.fact_ttl_days * 86400.0
+                    if self.fact_ttl_days > 0
+                    else None
+                )
                 try:
                     ranked, dropped, explained, term_meta = (
                         await self._backend.retrieve_ranked(
@@ -326,6 +347,7 @@ class MemoryVault:
                             max_df_fraction=df_limit,
                             remove_stopwords=True,
                             with_terms=True,
+                            min_last_accessed=min_accessed,
                         )
                     )
                 except TypeError:
@@ -378,7 +400,12 @@ class MemoryVault:
                 if included and kw not in kept_keys:
                     included = False
                     drop_reason = "below_relative_floor"
-                elif not included and floor is not None and score < floor:
+                elif (
+                    not included
+                    and drop_reason != "expired"
+                    and floor is not None
+                    and score < floor
+                ):
                     drop_reason = "below_relative_floor"
                 elif included and kw in pins and score < (floor or 0):
                     drop_reason = None

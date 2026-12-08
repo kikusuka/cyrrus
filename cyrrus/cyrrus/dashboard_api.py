@@ -43,6 +43,7 @@ TRACE_REASONS = frozenset({
     "dropped_from_tray_over_budget",
     "over_fact_cap",
     "ghost_expired",
+    "expired",
     "other",
 })
 _TRACE_REASON_ALIASES = {
@@ -61,6 +62,7 @@ _TRACE_REASON_ALIASES = {
     "over fact cap": "over_fact_cap",
     "ghost_expired": "ghost_expired",
     "ghost expired": "ghost_expired",
+    "expired": "expired",
 }
 
 

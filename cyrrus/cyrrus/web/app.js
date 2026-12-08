@@ -75,6 +75,7 @@ const S = {
   reasonMaxTokens: "Would exceed the token budget",
   reasonSuperseded: "Superseded by a newer value",
   reasonProfile: "Always-sent profile fact",
+  reasonExpired: "Not used recently (expired)",
 
   /* History */
   historyTitle: "Value history",
@@ -215,6 +216,7 @@ function friendlyReason(reason) {
     max_tokens: S.reasonMaxTokens,
     superseded: S.reasonSuperseded,
     profile: S.reasonProfile,
+    expired: S.reasonExpired,
     included: "Matched this request",
     pinned: "Pinned fact",
   };

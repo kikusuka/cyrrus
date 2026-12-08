@@ -345,6 +345,61 @@ Still not done in M3.4: History shows a correction-retirement as an ordinary sup
 distinct "retired by correction" label needs a schema column (written proposal, not implemented);
 the optional Mem0-style LLM consolidation and its labelled set remain open.
 
+### M3.5 topic expiry + startup warming (2026-12-08, `<commit>`)
+
+Two default-experience fixes, both measured:
+
+**Topic expiry.** Facts carry `last_accessed`, refreshed by `touch()` on every actual
+injection, so facts that are really used never grow idle. `memory.fact_ttl_days` (default
+**30**, `0` disables, `null` = default) now drops facts idle longer than the TTL from the
+default indexed BM25 path — evaluated per-query inside `SessionFactIndex.rank(min_accessed=…)`,
+so the cached index stays valid as facts cross the boundary (no rebuild churn). Expired facts
+are **never deleted**: they stay in the store, History and export, and appear in the trace
+with the new contract reason `expired` (dashboard label: "Not used recently (expired)").
+Profile facts are exempt by construction — the profile channel bypasses ranked retrieval and
+its slides are touched every turn. Applies to the default retriever only; custom retriever
+plugins and the opt-in semantic path do not enforce it (documented limitation).
+
+Correctness detail found in review: `touch()` deliberately does not rebuild the cached index
+(own commits never bump `data_version`), so the index's per-fact access times are now
+refreshed in place on touch — otherwise a daily-used fact would look idle to expiry.
+
+Before/after on the new `topic_expiry` bench scenario (travel facts aged 40 days, query
+"plan the Rome trip dinner" lexically matching the STALE fact best):
+
+| scenario | system | recall | stale_leak | tokens |
+|---|---|---|---|---|
+| topic_expiry | cyrrus (ttl=30) | 1.000 | **0** | 8.0 |
+| topic_expiry | cyrrus (ttl=0, pre-change) | 1.000 | **1** | 17.0 |
+| topic_expiry | bm25_all | 1.000 | 1 | 17.0 |
+| topic_expiry | recent_n / full_dump | 1.000 | 2 | 33.0 |
+
+Every other cyrrus bench row is unchanged (same seed); `bench_results.json` regenerated
+(69.2s). Live demo: `examples/demo_topic_expiry.py` — trace shows `user_trip dropped
+expired`, `user_dinner INCLUDED`, expired rows still stored.
+
+**Startup warming on by default.** `memory.warmup_sessions` default `0 → 8`: the gateway
+pre-builds retrieval indexes for the 8 most-recently-used sessions on a daemon thread at
+startup (mechanism already existed, off by default). Relative measurement on 50k facts
+(10 sessions × 5k, this host, single run):
+
+```
+warm build (background): 2336 ms total for 8 sessions
+cold first-retrieve:  median 328 ms   (range 256–635 ms)
+warm retrieve:        median 15 ms    (range 8–17 ms)
+→ ~21x faster first response per warmed session; warm-up cost is off the request path
+```
+
+Relative numbers only, per the milestone's rule — no absolute wall-clock gate. Tests:
+`tests/test_topic_expiry.py` (12 tests: idle/fresh/mixed expiry, ttl=0 off, trace reason,
+index-touch refresh, profile exemption, store retention, config defaults/validation,
+gateway warm-by-default). Full suites: Python 3.13 `869 passed, 3 skipped, 2 failed in
+425.13s`; Python 3.9 `868 passed, 4 skipped, 2 failed in 484.17s` — the only failures are
+the known environmental `test_installer_binary_mode` pair (`MINGW64_NT-10.0-19045`
+rejection, reproduced on the untouched baseline). One mid-load gateway shutdown test
+flaked once under dual-suite CPU contention (30s drain timeout); it passes in isolation
+and in the clean solo rerun above.
+
 ### M3.2 embeddings measured (2026-12-06, `devtools/bench/embedding_probe.py`)
 
 Model: `BAAI/bge-small-en-v1.5` (ONNX via `fastembed`, the shipping `embeddings` extra), on this
