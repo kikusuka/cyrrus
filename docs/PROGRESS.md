@@ -345,7 +345,7 @@ Still not done in M3.4: History shows a correction-retirement as an ordinary sup
 distinct "retired by correction" label needs a schema column (written proposal, not implemented);
 the optional Mem0-style LLM consolidation and its labelled set remain open.
 
-### M3.5 topic expiry + startup warming (2026-12-08, `<commit>`)
+### M3.5 topic expiry + startup warming (2026-12-08, `886cb4c`)
 
 Two default-experience fixes, both measured:
 
