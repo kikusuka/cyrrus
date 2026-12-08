@@ -290,7 +290,7 @@ Not done in M3.4: negation facts are still extracted under new keys rather than 
 corrected key, and the dashboard shows a retirement as an ordinary supersession with no distinct
 "retired by correction" label in History.
 
-### M3.4 spoken corrections + dislike extraction (2026-12-08, `<commit>`)
+### M3.4 spoken corrections + dislike extraction (2026-12-08, `5208faa`)
 
 The gap the first M3.4 pass left: retirement only ran inside `upsert`, so a correction had to
 *produce a fact* to take effect.  Under the regex extractor "I no longer like pizza" returns
