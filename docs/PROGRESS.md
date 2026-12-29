@@ -896,6 +896,15 @@ profile keys that also ranked (still bounded by the token budget).
 measurement, M2.2 live check, M3.4 correction retirement, M3.2 probe and retrieval fixes) live on
 the branch and need a PR to land.
 
+### Suite status (2026-12-29, `phase2/integration` HEAD)
+
+Python 3.13.15 full suite: **922 passed, 3 skipped, 3 failed in 689s**.
+Failures: the 2 known environmental `test_installer_binary_mode` MINGW64
+cases (reproduced on baseline), plus `test_stream_is_forwarded_incrementally`
+which timed out once under full-suite load and **passes solo in 1.7s** — same
+flake class as previously recorded timing tests, not a regression from the
+embedding-default or dashboard-label changes (neither touches streaming).
+
 ## 8. Next action
 
 Phase 3 and Phase 4 milestones are implemented on `phase2/integration`; Phase 5
