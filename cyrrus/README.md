@@ -71,10 +71,10 @@ These numbers come from `devtools/bench` in the source repository (not included 
 ## Known limitations
 
 - **Paraphrases:** default retrieval is lexical (BM25). "Where do I live?" will not find "I moved to Porto" unless words overlap. The optional embedding retriever helps but is experimental and is not included in the numbers above.
-- **Corrections under a different key:** "I no longer like pizza" does not retire an older fact stored under another key.
-- **Topic switches:** old-topic facts can come back when words overlap. There is no topic expiry yet.
+- **Corrections need a cue:** spoken corrections ("I no longer like pizza", "actually it's Porto") retire matching facts across keys, but a correction phrased without a cue can still miss.
+- **Topic expiry is idle-based:** facts not injected for `memory.fact_ttl_days` (default 30) stop being injected but are never deleted — they remain in History and export.
+- **Cold start:** the gateway warms recent-session indexes in the background at startup (`memory.warmup_sessions`, default 8). Sessions outside that window still pay the index build on first use — ~0.3 s median per retrieve at 50,000 facts after warming elsewhere.
 - **Precision:** with many look-alike facts, cyrrus finds the right one but also injects some similar noise.
-- **First request after a restart** builds the search index for that session: 1.9 s at 50,000 facts on the test desktop, and longer for bigger sessions.
 - **Gateway token strength:** `gateway.api_key_env` only checks that the incoming bearer token matches; it does **not** enforce a minimum length, and the gateway speaks plain HTTP. Use a long random token, for example `python -c "import secrets; print(secrets.token_urlsafe(32))"`, and terminate TLS in a reverse proxy for anything non-local.
 - **Windows shutdown:** closing the console window or killing the process does not drain pending turns; use Ctrl+C.
 - **Not yet tested:** macOS, and Windows under file-replacement load.
@@ -456,6 +456,56 @@ even when the question is unrelated.
 
 ---
 
+## Library API (no gateway needed)
+
+Cyrrus is also a library. `Cyrrus` (sync) and `AsyncCyrrus` (async) expose the
+same stable surface — `remember`, `recall`, `context_for(messages)`,
+`forget`, `history`, `facts`, `sessions` — versioned as
+`LIBRARY_API_VERSION = "1"`:
+
+```python
+from cyrrus import Cyrrus
+
+mem = Cyrrus()                        # local SQLite store, session "default"
+mem.remember("user_name", "Ada Lovelace")
+ctx = mem.context_for(messages)       # per-turn: ranked facts + trace
+system_prompt += "\n" + ctx["text"]   # "" when nothing matched
+```
+
+`context_for` runs the same retrieval path as the gateway (BM25 + profile +
+topic expiry) and returns `{text, facts, tokens, trace}` — ready prompt text
+plus the per-fact candidate decisions. `compact_messages(messages,
+keep_recent, max_tokens)` is the deterministic history-compaction helper.
+See `examples/demo_library.py`.
+
+---
+
+## Document knowledge (local RAG)
+
+Point cyrrus at folders of notes, markdown, or text files and it retrieves
+document excerpts alongside your facts — same BM25 pipeline, its own token
+slice (`knowledge.max_tokens`, default 500), so documents can't crowd out
+personal memory:
+
+```python
+from cyrrus.knowledge import KnowledgeBase
+from cyrrus.projector import Projector
+
+kb = KnowledgeBase()                  # same SQLite file as memory
+kb.ingest("~/notes")                  # files or folders; PDF needs pypdf
+
+bot = Projector(config, llm_call=llm, memory_db_path=..., knowledge=kb)
+```
+
+Excerpts are injected inside an explicit *untrusted reference data* block,
+cited in the trace (`knowledge_citations`), never fed to the fact
+extractor, and stay local unless a prompt sends them to your model — the
+same trust level as facts. The dashboard has a **Knowledge** page to ingest,
+list, remove and search sources. Measured on a labelled 10-question set:
+answer accuracy **0.900 with docs vs 0.100 without** (`devtools/bench/doc_qa.py`).
+
+---
+
 ## Writing your own modules
 
 Every internal component of `Projector` is swappable via constructor arguments.
@@ -654,6 +704,17 @@ features cannot be redirected to it. Requests are capped at 10 MB, and binding
 to a non-loopback host requires `gateway.api_key_env`.
 
 ---
+
+## Docs
+
+- `docs/STABILITY.md` — versioned surfaces and the deprecation policy
+- `docs/THREAT_MODEL.md` — assets, trust boundaries, controls, accepted risks
+- `docs/COMPATIBILITY.md` — tested OpenAI-compatible apps + setup notes
+- `docs/CODE_SIGNING.md` — signing options research
+- `docs/DASHBOARD_API.md` — dashboard HTTP API reference
+- `docs/INSTALL.md` — install, checksums, Docker, uninstall
+- `docs/A11Y_AUDIT.md` — dashboard accessibility audit
+- `docs/PROGRESS.md` — milestone log with measured evidence
 
 ## License
 
