@@ -24,6 +24,12 @@ facts-onnx = [
 facts-torch = [
     "gliner>=0.2.5",
 ]
+# Test suite only: pytest + the asyncio plugin the suite relies on
+# (asyncio_mode = "auto" below). `pip install cyrrus[dev]`.
+dev = [
+    "pytest>=7",
+    "pytest-asyncio>=0.23",
+]
 
 [project.scripts]
 cyrrus = "cyrrus.cli:main"

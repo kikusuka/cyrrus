@@ -510,6 +510,58 @@ re-ingest/remove/pdf-guard, untrusted injection + citations, disabled
 default, budget cap) and `tests/test_dashboard_knowledge.py` (3: endpoint
 roundtrip, validation, disabled 404). Demo: `examples/demo_knowledge.py`.
 
+### M4.3 compatibility matrix (2026-12-29, `9b5054a`)
+
+`cyrrus/docs/COMPATIBILITY.md` — honest verification levels, not a
+marketing list. **aider live-tested end-to-end** (v0.86.2, 2026-12-29):
+request round-tripped through a real gateway including SSE streaming,
+turn recorded in `/cyrrus/last`. Nine more apps (Open WebUI, LibreChat,
+LobeChat, NextChat, Cline, Roo Code, Continue, Open Interpreter,
+TypingMind) listed as **protocol-verified** — `devtools/compat_probe.py`
+exercises `/health`, `/v1/models`, `/v1/chat/completions` against a live
+gateway — with setup notes pointing at official docs and an explicit
+"not run in our environment" caveat. Probe verified live: PASS/PASS/WARN
+(expected 502 against a dead upstream proves the route exists).
+
+### M5.1 code signing research (2026-12-29, `pending-commit`)
+
+`cyrrus/docs/CODE_SIGNING.md` — SignPath Foundation is the only free
+option but its terms exclude commercial dual-licensing, which conflicts
+with the roadmap's kept-open dual-license plan; Certum OSS cert is the
+paid fallback. Decision needed before applying: dual-license yes/no.
+Unsigned 0.4.0 with checksums stays the plan.
+
+### M5.2 threat model (2026-12-29, `pending-commit`)
+
+`cyrrus/docs/THREAT_MODEL.md` — assets, five trust boundaries, controls
+per surface (gateway auth/timeout/fail-open, dashboard UI-token+origin
+checks, ingestion caps + untrusted-data wrapping, secrets handling,
+plugin trust honesty, installer posture) and named residual risks:
+prompt injection can't be eliminated by delimiters, localhost is not a
+boundary, no rate limiting, `fail_open` trades strictness for
+availability.
+
+### M5.5 upgrade tests (2026-12-29, `pending-commit`)
+
+`tests/test_upgrade.py` (5 tests): pre-temporal `facts` schema migrates
+and old rows stay retrievable with supersession intact; a 0.3.0-shaped
+config validates with new sections defaulted; unknown config keys
+survive validation (forward-compat verified, matching the M5.6 doc
+claim); current-version DB round-trips.
+
+### M5.6 stability promise (2026-12-29, `pending-commit`)
+
+`cyrrus/docs/STABILITY.md` — versioned surfaces table (config
+`schema_version`, `/v1` + `/cyrrus/api/v1`, `LIBRARY_API_VERSION`,
+plugin protocols, trace format), deprecation policy (additive anytime,
+breaking gets ≥1 release window + warning, removals changelogged, data
+never destructively migrated), explicit non-goals, and honest soft
+edges (plugins unversioned, knowledge section additive under schema 1).
+
+Housekeeping: `dev = ["pytest>=7", "pytest-asyncio>=0.23"]` extra added
+to pyproject so fresh environments can run the suite (`pip install
+cyrrus[dev]`).
+
 ### M3.2 embeddings measured (2026-12-06, `devtools/bench/embedding_probe.py`)
 
 Model: `BAAI/bge-small-en-v1.5` (ONNX via `fastembed`, the shipping `embeddings` extra), on this
