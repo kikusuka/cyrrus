@@ -523,7 +523,7 @@ gateway — with setup notes pointing at official docs and an explicit
 "not run in our environment" caveat. Probe verified live: PASS/PASS/WARN
 (expected 502 against a dead upstream proves the route exists).
 
-### M5.1 code signing research (2026-12-29, `pending-commit`)
+### M5.1 code signing research (2026-12-29, `8cebd7f`)
 
 `cyrrus/docs/CODE_SIGNING.md` — SignPath Foundation is the only free
 option but its terms exclude commercial dual-licensing, which conflicts
@@ -531,7 +531,7 @@ with the roadmap's kept-open dual-license plan; Certum OSS cert is the
 paid fallback. Decision needed before applying: dual-license yes/no.
 Unsigned 0.4.0 with checksums stays the plan.
 
-### M5.2 threat model (2026-12-29, `pending-commit`)
+### M5.2 threat model (2026-12-29, `8cebd7f`)
 
 `cyrrus/docs/THREAT_MODEL.md` — assets, five trust boundaries, controls
 per surface (gateway auth/timeout/fail-open, dashboard UI-token+origin
@@ -541,7 +541,7 @@ prompt injection can't be eliminated by delimiters, localhost is not a
 boundary, no rate limiting, `fail_open` trades strictness for
 availability.
 
-### M5.5 upgrade tests (2026-12-29, `pending-commit`)
+### M5.5 upgrade tests (2026-12-29, `8cebd7f`)
 
 `tests/test_upgrade.py` (5 tests): pre-temporal `facts` schema migrates
 and old rows stay retrievable with supersession intact; a 0.3.0-shaped
@@ -549,7 +549,7 @@ config validates with new sections defaulted; unknown config keys
 survive validation (forward-compat verified, matching the M5.6 doc
 claim); current-version DB round-trips.
 
-### M5.6 stability promise (2026-12-29, `pending-commit`)
+### M5.6 stability promise (2026-12-29, `8cebd7f`)
 
 `cyrrus/docs/STABILITY.md` — versioned surfaces table (config
 `schema_version`, `/v1` + `/cyrrus/api/v1`, `LIBRARY_API_VERSION`,
