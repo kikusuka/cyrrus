@@ -476,6 +476,9 @@ def _trace_last(gateway):
         "injected_tokens": int(latest.get("_injected_tokens") or 0),
         "values_hidden": values_hidden,
         "candidates": candidates,
+        # M4.1: document chunks injected this turn, with their source
+        # citations. Paths are the user's own local files; no chunk text.
+        "knowledge": latest.get("knowledge_citations") or [],
     })
 
 
@@ -773,6 +776,69 @@ def _method_error():
     raise DashboardError(405, "method_not_allowed", "This method is not allowed here.")
 
 
+def _knowledge(gateway):
+    """The gateway's KnowledgeBase, or 404 when the channel is disabled."""
+    projector = getattr(gateway, "projector", None)
+    kb = getattr(projector, "knowledge", None) if projector is not None else None
+    if kb is None:
+        raise DashboardError(
+            404, "knowledge_disabled", "Document knowledge is disabled."
+        )
+    return kb
+
+
+def _knowledge_sources(gateway):
+    return ApiResponse(200, {"sources": _knowledge(gateway).list_sources()})
+
+
+def _knowledge_ingest(gateway, payload):
+    _require_object(payload)
+    path = payload.get("path")
+    if not isinstance(path, str) or not path.strip():
+        raise DashboardError(
+            400, "invalid_body", "payload.path must be a non-empty string."
+        )
+    try:
+        result = _knowledge(gateway).ingest(path.strip())
+    except FileNotFoundError as exc:
+        raise DashboardError(404, "not_found", str(exc))
+    return ApiResponse(200, {"ok": True, **result})
+
+
+def _knowledge_remove(gateway, payload):
+    _require_object(payload)
+    path = payload.get("path")
+    if not isinstance(path, str) or not path.strip():
+        raise DashboardError(
+            400, "invalid_body", "payload.path must be a non-empty string."
+        )
+    removed = _knowledge(gateway).remove(path.strip())
+    return ApiResponse(200, {"ok": True, "removed": removed})
+
+
+def _knowledge_search(gateway, params):
+    query = params.get("q", "")
+    if not isinstance(query, str) or not query.strip():
+        raise DashboardError(
+            400, "invalid_query", "q must be a non-empty string."
+        )
+    hits = _knowledge(gateway).search(query.strip())
+    return ApiResponse(200, {
+        "hits": [
+            {
+                "slide_id": h.slide_id,
+                "source": h.source_path,
+                "source_name": h.source_name,
+                "chunk_index": h.chunk_index,
+                "score": round(h.score, 4),
+                "tokens": h.tokens,
+                "excerpt": h.text[:500],
+            }
+            for h in hits
+        ]
+    })
+
+
 def dispatch(gateway, method, path, query, payload, headers):
     """Route a validated dashboard request to a read, write or static handler."""
     if not is_dashboard_api(path):
@@ -836,4 +902,15 @@ def dispatch(gateway, method, path, query, payload, headers):
     if len(parts) == 4 and parts[0] == "sessions" and parts[2] == "facts":
         if method != "DELETE": _method_error()
         return _delete_fact(gateway, parts[1], parts[3])
+    if parts == ["knowledge", "sources"]:
+        if method == "GET":
+            return _knowledge_sources(gateway)
+        if method == "POST":
+            return _knowledge_ingest(gateway, payload)
+        if method == "DELETE":
+            return _knowledge_remove(gateway, payload)
+        _method_error()
+    if parts == ["knowledge", "search"]:
+        if method != "GET": _method_error()
+        return _knowledge_search(gateway, _params(query))
     raise DashboardError(404, "not_found", "No such dashboard endpoint.")

@@ -30,6 +30,7 @@ const S = {
 
   /* Nav */
   navHome: "Home",
+  navKnowledge: "Knowledge",
   navSettings: "Settings",
 
   /* Home */
@@ -82,6 +83,29 @@ const S = {
   historySelect: "Select a fact key to see its history.",
   historyCurrent: "Current",
   historySuperseded: "Superseded",
+
+  /* Knowledge */
+  knowledgeTitle: "Knowledge",
+  knowledgeDesc: "Give Cyrrus local documents to answer from. Files stay on this machine; excerpts are sent to your model only when relevant.",
+  knowledgeAdd: "Add a file or folder",
+  knowledgePathPlaceholder: "/path/to/docs or file.md",
+  knowledgeIngest: "Ingest",
+  knowledgeIngesting: "Ingesting\u2026",
+  knowledgeSources: "Sources",
+  knowledgeColPath: "Path",
+  knowledgeColKind: "Type",
+  knowledgeColChunks: "Chunks",
+  knowledgeColAdded: "Added",
+  knowledgeNoSources: "No documents ingested yet. Add a folder of notes, markdown, or text files.",
+  knowledgeRemove: "Remove",
+  knowledgeRemoveTitle: "Remove this source?",
+  knowledgeRemoveBody: "Its chunks will be deleted and can no longer be retrieved. The files on disk are not touched.",
+  knowledgeRemoved: "Source removed",
+  knowledgeIngested: "Documents ingested",
+  knowledgeSearchPlaceholder: "Search ingested documents\u2026",
+  knowledgeResults: "Matching excerpts",
+  knowledgeNoHits: "No matching excerpts.",
+  knowledgePrivacy: "Document text is treated as untrusted data: excerpts are clearly marked in the prompt and are never used to create memories.",
 
   /* Settings */
   settingsTitle: "Settings",
@@ -322,6 +346,24 @@ async function mockApi(path, opts) {
     return { saved: true, gateway_url: "http://127.0.0.1:8787/v1" };
   }
 
+  /* knowledge (M4.1) */
+  if (path === "knowledge/sources") {
+    if (method === "GET") {
+      return { sources: [
+        { path: "/docs/handbook.txt", kind: "text", size: 2048, mtime: 0, ingested_at: 0, chunks: 4 },
+        { path: "/docs/api.md", kind: "text", size: 4096, mtime: 0, ingested_at: 0, chunks: 9 },
+      ]};
+    }
+    if (method === "POST") return { ok: true, sources: 1, chunks: 3, skipped: [] };
+    if (method === "DELETE") return { ok: true, removed: true };
+  }
+  if (path === "knowledge/search") {
+    return { hits: [
+      { slide_id: "doc_1", source: "/docs/handbook.txt", source_name: "handbook.txt",
+        chunk_index: 0, score: 4.2, tokens: 64, excerpt: "The on-call rotation changes every two weeks." },
+    ]};
+  }
+
   /* sessions/{id}/... */
   const sessMatch = path.match(/^sessions\/([^/]+)\/(.+)$/);
   if (sessMatch) {
@@ -361,6 +403,9 @@ const state = {
   trace: null,
   history: null,
   settings: null,
+  knowledge: null,
+  knowledgeQuery: "",
+  knowledgeHits: null,
   searchQuery: "",
   historyKey: "",
   error: null,
@@ -463,6 +508,59 @@ async function loadSettings() {
   }
 }
 
+async function loadKnowledge() {
+  navigate("loading");
+  try {
+    const k = await api("knowledge/sources");
+    state.knowledge = k;
+    state.knowledgeHits = null;
+    state.knowledgeQuery = "";
+    navigate("knowledge");
+  } catch (e) {
+    if (e.status === 404) { state.knowledge = { sources: [], disabled: true }; navigate("knowledge"); return; }
+    if (e.offline) { navigate("offline"); return; }
+    state.error = e.message || S.error;
+    navigate("knowledge");
+  }
+}
+
+async function ingestKnowledge(path, input) {
+  try {
+    const result = await api("knowledge/sources", { method: "POST", body: { path: path } });
+    const skipped = (result.skipped && result.skipped.length) ? " (" + result.skipped.length + " skipped)" : "";
+    toast(S.knowledgeIngested + ": " + result.chunks + " chunks" + skipped, "success");
+    input.value = "";
+    await loadKnowledge();
+  } catch (e) {
+    toast(e.message || S.error, "error");
+  }
+}
+
+function confirmRemoveKnowledge(path) {
+  showDialog(S.knowledgeRemoveTitle, path + "\n\n" + S.knowledgeRemoveBody, [
+    { label: S.cancel, cls: "btn-secondary", focus: true, action: closeDialog },
+    { label: S.knowledgeRemove, cls: "btn-danger", action: async () => {
+      try {
+        await api("knowledge/sources", { method: "DELETE", body: { path: path } });
+        toast(S.knowledgeRemoved, "success");
+        closeDialog();
+        loadKnowledge();
+      } catch (e) { toast(e.message || S.error, "error"); }
+    }},
+  ]);
+}
+
+async function searchKnowledge(query) {
+  state.knowledgeQuery = query;
+  try {
+    const res = await api("knowledge/search?q=" + encodeURIComponent(query));
+    state.knowledgeHits = res.hits || [];
+    render();
+  } catch (e) {
+    toast(e.message || S.error, "error");
+  }
+}
+
 /* ---- Render dispatcher ------------------------------------ */
 function render() {
   clearEl(appRoot);
@@ -473,6 +571,7 @@ function render() {
     case "setup":   renderSetup();   break;
     case "home":    renderHome();    break;
     case "session": renderSession(); break;
+    case "knowledge":renderKnowledge();break;
     case "settings":renderSettings();break;
     case "offline": renderOffline(); break;
     case "auth":    renderAuth();    break;
@@ -489,6 +588,7 @@ function renderTopbar(active) {
 
   const navItems = [
     { id: "home", label: S.navHome, action: () => loadHome() },
+    { id: "knowledge", label: S.navKnowledge, action: () => loadKnowledge() },
     { id: "settings", label: S.navSettings, action: () => loadSettings() },
   ];
 
@@ -1247,6 +1347,131 @@ function renderOverviewTab(panel) {
 }
 
 /* ---- Settings screen -------------------------------------- */
+function renderKnowledge() {
+  renderTopbar("knowledge");
+
+  if (state.error && !state.knowledge) { renderError(state.error); renderFooter(); return; }
+  const k = state.knowledge;
+  if (!k) { renderEmpty(S.loading); renderFooter(); return; }
+
+  const container = el("div", {});
+  container.appendChild(el("h1", { style: { fontSize: "var(--text-xl)", fontWeight: "700", marginBottom: "var(--sp-2)" } }, S.knowledgeTitle));
+  container.appendChild(el("p", { className: "text-muted mb-4", style: { maxWidth: "60ch" } }, S.knowledgeDesc));
+
+  if (k.disabled) {
+    container.appendChild(el("div", { className: "panel" }, [
+      el("p", { className: "text-muted" }, "Document knowledge is disabled in the gateway config (knowledge.enabled = false)."),
+    ]));
+    appRoot.appendChild(container);
+    renderFooter();
+    return;
+  }
+
+  /* Add source form */
+  const form = el("form", {
+    className: "panel mb-4",
+    onSubmit: (e) => {
+      e.preventDefault();
+      const input = form.querySelector("input[name='knowledge_path']");
+      const path = input.value.trim();
+      if (path) ingestKnowledge(path, input);
+    },
+  }, [
+    el("label", { className: "form-label", for: "knowledge-path" }, S.knowledgeAdd),
+    el("div", { className: "flex gap-2" }, [
+      el("input", {
+        className: "form-input", type: "text", id: "knowledge-path",
+        name: "knowledge_path", placeholder: S.knowledgePathPlaceholder,
+        autocomplete: "off", spellcheck: "false", required: "required",
+      }),
+      el("button", { className: "btn btn-primary btn-sm", type: "submit" }, S.knowledgeIngest),
+    ]),
+    el("p", { className: "form-hint mt-2" }, S.knowledgePrivacy),
+  ]);
+  container.appendChild(form);
+
+  /* Sources table */
+  container.appendChild(el("h2", { className: "section-label" }, S.knowledgeSources));
+  const sources = k.sources || [];
+  if (sources.length === 0) {
+    container.appendChild(el("div", { className: "panel" }, [
+      el("p", { className: "text-muted" }, S.knowledgeNoSources),
+    ]));
+  } else {
+    const table = el("table", { className: "data-table data-table-responsive" });
+    table.appendChild(el("thead", {}, [
+      el("tr", {}, [
+        el("th", { scope: "col" }, S.knowledgeColPath),
+        el("th", { scope: "col" }, S.knowledgeColKind),
+        el("th", { scope: "col" }, S.knowledgeColChunks),
+        el("th", { scope: "col" }, S.knowledgeColAdded),
+        el("th", { scope: "col" }, ""),
+      ]),
+    ]));
+    const tbody = el("tbody", {});
+    for (const s of sources) {
+      tbody.appendChild(el("tr", {}, [
+        el("td", { dataset: { label: S.knowledgeColPath } }, [
+          el("span", { className: "text-mono text-sm", style: { wordBreak: "break-all" } }, s.path),
+        ]),
+        el("td", { dataset: { label: S.knowledgeColKind } }, s.kind),
+        el("td", { dataset: { label: S.knowledgeColChunks } }, String(s.chunks)),
+        el("td", { dataset: { label: S.knowledgeColAdded } }, formatDate(s.ingested_at ? new Date(s.ingested_at * 1000).toISOString() : null)),
+        el("td", {}, [
+          el("button", {
+            className: "btn btn-danger btn-sm",
+            onClick: () => confirmRemoveKnowledge(s.path),
+          }, S.knowledgeRemove),
+        ]),
+      ]));
+    }
+    table.appendChild(tbody);
+    container.appendChild(table);
+  }
+
+  /* Search box */
+  container.appendChild(el("h2", { className: "section-label mt-4" }, S.knowledgeSearchPlaceholder.replace("\u2026", "")));
+  const searchForm = el("form", {
+    onSubmit: (e) => {
+      e.preventDefault();
+      const input = searchForm.querySelector("input");
+      const q = input.value.trim();
+      if (q) searchKnowledge(q);
+    },
+  }, [
+    el("div", { className: "flex gap-2" }, [
+      el("input", {
+        className: "form-input", type: "search",
+        placeholder: S.knowledgeSearchPlaceholder,
+        value: state.knowledgeQuery || "",
+        "aria-label": S.knowledgeSearchPlaceholder,
+      }),
+      el("button", { className: "btn btn-secondary btn-sm", type: "submit" }, S.search.replace("\u2026", "")),
+    ]),
+  ]);
+  container.appendChild(searchForm);
+
+  if (state.knowledgeHits !== null) {
+    container.appendChild(el("h3", { className: "section-label mt-4" }, S.knowledgeResults));
+    if (state.knowledgeHits.length === 0) {
+      container.appendChild(el("p", { className: "text-muted" }, S.knowledgeNoHits));
+    } else {
+      for (const hit of state.knowledgeHits) {
+        container.appendChild(el("div", { className: "panel mb-2" }, [
+          el("div", { className: "flex-between mb-2" }, [
+            el("span", { className: "text-mono text-sm" }, hit.source_name + " · part " + (hit.chunk_index + 1)),
+            el("span", { className: "badge badge-info" }, "score " + hit.score),
+          ]),
+          el("p", { className: "text-sm", style: { whiteSpace: "pre-wrap" } }, hit.excerpt),
+        ]));
+      }
+    }
+  }
+
+  appRoot.appendChild(container);
+  renderFooter();
+}
+
 function renderSettings() {
   renderTopbar("settings");
 

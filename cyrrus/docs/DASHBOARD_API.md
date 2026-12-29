@@ -63,7 +63,8 @@ Status 4xx/5xx with body `{"error": {"code": "<snake_case>", "message": "<human 
 {"available":true,"session":"work","at":"2026-11-20T09:14:02Z","injected_tokens":41,
  "values_hidden":true,
  "candidates":[{"rank":1,"key":"user_location","value":null,"score":3.12,"included":true,"reason":"top_score"},
-               {"rank":2,"key":"friend_city","value":null,"score":1.1,"included":false,"reason":"below_relative_floor"}]}
+               {"rank":2,"key":"friend_city","value":null,"score":1.1,"included":false,"reason":"below_relative_floor"}],
+ "knowledge":[{"slide_id":"doc_7","source":"/docs/runbook.md","chunk_index":0,"score":4.2}]}
 ```
 `{"available":false,"reason":"no_requests_yet"}` when there is nothing. `value` is null
 unless `memory.trace_values` is true. Prompt text is never included.
@@ -95,6 +96,28 @@ Every candidate `reason` is one of this closed set:
 `PUT /cyrrus/api/v1/settings` with any subset of the above (except secrets) ->
 `{"saved":true,"restart_required":false}`; invalid values: 422 with the error object
 (use the existing config validation). `provider.api_key` may be sent write-only as a string.
+
+`GET /cyrrus/api/v1/knowledge/sources` ->
+`{"sources":[{"path":"/docs/handbook.txt","kind":"text","size":2048,"mtime":...,"ingested_at":...,"chunks":4}]}`
+
+`POST /cyrrus/api/v1/knowledge/sources` body `{"path":"/docs or file.md"}` ->
+`{"ok":true,"sources":1,"chunks":12,"skipped":[...],"unchanged":[...]}` — ingests a
+file or folder (text/markdown built in; PDF needs the optional `pypdf`). Files whose
+size+mtime are unchanged are reported under `unchanged`, not re-chunked.
+
+`DELETE /cyrrus/api/v1/knowledge/sources` body `{"path":"..."}` ->
+`{"ok":true,"removed":true}` — removes the source and its chunks; files on disk are untouched.
+
+`GET /cyrrus/api/v1/knowledge/search?q=rollback` ->
+`{"hits":[{"slide_id":"doc_7","source":"...","source_name":"runbook.md","chunk_index":0,"score":4.2,"tokens":64,"excerpt":"..."}]}`
+— the same BM25 ranking the projector uses; excerpts are truncated to 500 chars.
+
+All four return 404 `knowledge_disabled` when `knowledge.enabled` is false.
+Document chunks are untrusted data: they are injected into prompts inside an
+explicit "untrusted reference data" block, capped by `knowledge.max_tokens`
+(default 500, separate from the fact budget) and `knowledge.max_chunks`
+(default 3), and never fed to the fact extractor. Chunk text is only sent to
+the model endpoint when injected — the same trust level as facts.
 
 `GET /cyrrus/api/v1/setup/status` ->
 `{"onboarded":false,"detected":[{"service":"ollama","base_url":"http://127.0.0.1:11434/v1","models":["llama3.1"]}],"provider":{"configured":false}}`

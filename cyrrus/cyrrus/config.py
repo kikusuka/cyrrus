@@ -58,6 +58,18 @@ DEFAULTS = {
         "profile_max_facts": 10,
         "profile_max_tokens": 100,
     },
+    "knowledge": {
+        # Local document RAG (M4.1): ingested text/markdown chunks (PDF via
+        # optional pypdf) are retrieved with the same BM25 pipeline as facts,
+        # under their own per-turn token slice — separate from the fact
+        # budget. Document text is untrusted data: excerpts are delimited in
+        # the prompt and never fed to the fact extractor. Chunks stay local;
+        # they reach the model endpoint only when injected into a prompt.
+        "enabled": True,
+        "db_path": None,   # defaults to memory.db_path, then default_db_path()
+        "max_tokens": 500, # separate budget slice per turn; 0 disables packing
+        "max_chunks": 3,   # max document excerpts injected per turn
+    },
     "context": {
         "renderer": "default",  # "default" or "compact"
         "max_context_tokens": 4000,
@@ -286,6 +298,23 @@ def validate_config(config: Dict[str, Any]) -> Dict[str, Any]:
                 value = memory[name]
                 if not isinstance(value, int) or isinstance(value, bool) or value < 0:
                     raise ValueError("memory.%s must be a non-negative integer" % name)
+
+    # Validate knowledge section (M4.1 local RAG)
+    if "knowledge" in normalized:
+        knowledge = normalized["knowledge"]
+        if not isinstance(knowledge, dict):
+            raise ValueError("knowledge must be a dict")
+        if "enabled" in knowledge and knowledge["enabled"] is not None:
+            if not isinstance(knowledge["enabled"], bool):
+                raise ValueError("knowledge.enabled must be a boolean")
+        if "db_path" in knowledge and knowledge["db_path"] is not None:
+            if not isinstance(knowledge["db_path"], str) or not knowledge["db_path"]:
+                raise ValueError("knowledge.db_path must be a non-empty string")
+        for name in ("max_tokens", "max_chunks"):
+            if name in knowledge and knowledge[name] is not None:
+                value = knowledge[name]
+                if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                    raise ValueError("knowledge.%s must be a non-negative integer" % name)
 
     # Validate context section
     if "context" in normalized:

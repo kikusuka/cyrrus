@@ -500,6 +500,13 @@ class Gateway:
 
         memory = self.config.get("memory", {})
         context = self.config.get("context", {})
+        knowledge_cfg = self.config.get("knowledge", {})
+        knowledge = None
+        if knowledge_cfg.get("enabled", True):
+            from .knowledge import KnowledgeBase
+            knowledge = KnowledgeBase(
+                db_path=knowledge_cfg.get("db_path") or memory.get("db_path")
+            )
         return Projector(
             slides, unused_llm, max_context_tokens=context.get("max_context_tokens", 4000),
             memory_db_path=memory.get("db_path"),
@@ -512,6 +519,9 @@ class Gateway:
             profile_max_facts=memory.get("profile_max_facts"),
             profile_max_tokens=memory.get("profile_max_tokens"),
             plugins=self.config.get("plugins") or {},
+            knowledge=knowledge,
+            knowledge_max_tokens=knowledge_cfg.get("max_tokens", 500),
+            knowledge_max_chunks=knowledge_cfg.get("max_chunks", 3),
         )
 
     def reload_dotenv(self):
