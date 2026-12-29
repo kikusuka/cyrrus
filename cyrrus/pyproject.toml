@@ -24,6 +24,8 @@ facts-onnx = [
 facts-torch = [
     "gliner>=0.2.5",
 ]
+# PDF ingestion for the knowledge base: `pip install cyrrus[pdf]`.
+pdf = ["pypdf>=3.0"]
 # Test suite only: pytest + the asyncio plugin the suite relies on
 # (asyncio_mode = "auto" below). `pip install cyrrus[dev]`.
 dev = [

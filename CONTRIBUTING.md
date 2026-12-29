@@ -23,9 +23,10 @@ python -m venv .venv
 pip install -e ".[dev]"     # core + test dependencies (pytest, pytest-asyncio)
 ```
 
-Optional extras: `pip install -e ".[dashboard]"` (web UI deps),
-`pip install -e ".[documents]"` (PDF ingestion), `pip install -e ".[embeddings]"`
-(local embedding model).
+Optional extras: `pip install -e ".[pdf]"` (PDF ingestion),
+`pip install -e ".[embeddings]"` (local embedding model),
+`pip install -e ".[facts-onnx]"` or `".[facts-torch]"` (GLiNER fact
+extraction tiers). The dashboard has no extra — it is stdlib-only.
 
 ## Running tests
 

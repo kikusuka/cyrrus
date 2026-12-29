@@ -12,8 +12,8 @@ Design notes:
   "untrusted document excerpt" block. Nothing here feeds the fact
   extractor — documents cannot become memories.
 - **Optional PDF.** ``.pdf`` files are read only when ``pypdf`` is
-  importable (the ``knowledge[pdf]`` extra); otherwise they are skipped
-  and reported.
+  importable (the ``pdf`` extra: ``pip install cyrrus[pdf]``); otherwise
+  they are skipped and reported.
 - **Budget.** The projector gives knowledge its own token slice
   (``knowledge.max_tokens``), separate from the fact budget.
 - **Privacy.** Everything stays in the local database; chunks are only
