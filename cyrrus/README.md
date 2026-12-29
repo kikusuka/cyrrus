@@ -720,6 +720,8 @@ to a non-loopback host requires `gateway.api_key_env`.
 
 AGPLv3. If you run cyrrus as part of a network service, you must make your modifications available. See LICENSE.
 
+Contributions welcome — see [CONTRIBUTING.md](../../CONTRIBUTING.md) (CLA required, [docs/CLA.md](../../docs/CLA.md)).
+
 ---
 
 cyrrus — formerly known as slid3s

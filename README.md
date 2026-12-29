@@ -332,6 +332,10 @@ Nothing is hidden. If the model does something unexpected, you can see exactly w
 
 AGPLv3. If you run cyrrus as part of a network service, your modifications need to be made available too.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). All contributions require a signed CLA ([docs/CLA.md](docs/CLA.md)) so the project can offer commercial licensing alongside AGPL-3.0.
+
 ---
 
 <div align="center">
