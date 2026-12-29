@@ -898,24 +898,31 @@ the branch and need a PR to land.
 
 ## 8. Next action
 
-1. Run M2.0's fresh-venv matrix (3.9/3.13 × ± numpy) before calling it DONE; the shared
-   venvs have no pip, so this needs environments created with uv.
-2. **M2.1 split**: create `engine/dashboard-hooks` holding only the engine hunks (bench +
-   holdouts), so the dashboard API branch stops carrying 1,714 unreviewed engine lines.
-3. **M2.2**: the mock fallback is opt-in (`?mock=1`), so nothing to remove; the remaining work is
-   the inside-out check — real facts written through the UI, not the in-process harness.
-4. **M3.2 close-out**: the measurement and the three fixes are in; what remains is a decision on
-   making embeddings a *suggested* install (still ~100 ms per semantic query on this host), and
-   measuring the config-file threshold path (0.7) that the fixes did not cover.
-5. **M3.1 close-out**: the harness exists and its numbers are in §7; what remains is the reviewer's
-   three holdout sets (they must be written outside the builder's reach) and a run on a model big
-   enough that model capacity is not the ceiling — 14 questions on a 0.5B model decides nothing.
-   The M3.3 run added a 15th/16th question pair (`generic_profile`) and confirmed the same
-   ceiling: the 0.5B model refused all four generic answers for every strategy.
-6. **M3.3 close-out**: implementation, contract proposal and measurements are in §7; what
-   remains is the full-suite result on this branch, the reviewer exercising the `profile`
-   trace reason in the dashboard, and a decision on whether profile keys deserve a Settings
-   UI (currently config-file only).
+Phase 3 and Phase 4 milestones are implemented on `phase2/integration`; Phase 5
+trust items are done except M5.7. What remains is mostly outside this branch:
+
+1. **Phase 2 release (blocks 0.4.0 and everything after):** run the
+   release-candidate flow — DeepSeek prompt merge, independent verification,
+   release script, PyPI + installer, website button flip, five-person install
+   test. Until this lands, no later phase can ship.
+2. **Fresh-venv matrix:** 3.9/3.13 × ± numpy in clean environments (needs `uv`;
+   shared venvs have no pip). Quality gate for every milestone.
+3. **M3.1 close-out:** reviewer-written holdout sets (outside builder reach)
+   and a run on a model bigger than 0.5B — model capacity, not cyrrus, is the
+   measured ceiling so far.
+4. **M3.2 leftovers:** embeddings stay opt-in at the measured 0.60 default;
+   unmeasured: non-English paraphrases.
+5. **M3.3 leftover:** decide whether profile keys get a Settings UI (currently
+   config-file only).
+6. **Footprint/Pi track:** `footprint_bench.py` now reports RSS on Windows
+   (33.9 MB idle / 40.1 MB warm at 1k facts, ~21 ms median per request incl.
+   HTTP). Still needs a Raspberry Pi run before the "runs on a Pi" claim.
+7. **Licensing track:** CLA (`docs/CLA.md`) and `CONTRIBUTING.md` are in place;
+   `docs/THIRD_PARTY_LICENSES.md` flags `gliner`/`gliner2-onnx`/`pypdf` as
+   unverified — confirm before any commercial relicensing. Lawyer review of
+   the CLA before the first outside PR merges.
+8. **Website track:** upload `cyrrus.html` to the Hugging Face Space; flip the
+   main button to the installer after 0.4.0.
 
 Nothing in Phase 2 may be marked DONE in this file until its gates in `docs/ROADMAP.md` §6 have
 pasted output.
