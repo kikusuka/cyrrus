@@ -782,6 +782,19 @@ baseline 1. Latency is also best-in-table. Honest caveats unchanged: refusals ar
 are single events, and the reviewer's holdout sets are still the real test. But "memory
 improves answers" now has measured support on a non-trivial model, not just injection recall.
 
+Per-scenario read of the same rows (accuracy per scenario, cyrrus vs field):
+
+- **cyrrus sweeps** `buried_50/500/5000`, `multi_user`, `preference_recall`, `updated_fact`,
+  `near_dup_30` (1.00 everywhere; `bm25_all` drops to 0.67 on near-duplicates).
+- **cyrrus loses only where injection isn't the bottleneck:** `paraphrase_no_overlap` injects
+  0 tokens (lexical retrieval, expected — the embeddings path exists for this), and
+  `generic_profile`/`topic_expiry`/`topic_switch`/corrections injected 3–11 tokens but the
+  model still refused — injection succeeded, model capacity failed. `correction_*` and
+  `topic_switch` are 0.00 for *every* strategy, so those scenarios currently measure the
+  model, not memory.
+- `recent_n`/`full_dump` "win" paraphrase and topic_expiry only by dumping everything —
+  they pay 2561 injected tokens for it and still leak stale facts elsewhere.
+
 ### M3.3 profile memory (2026-12-08, `a00f7fc`)
 
 Generic questions shared no tokens with fact keys, so BM25 injected nothing —
