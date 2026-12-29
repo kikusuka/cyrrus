@@ -1441,7 +1441,7 @@ function renderKnowledge() {
   }, [
     el("div", { className: "flex gap-2" }, [
       el("input", {
-        className: "form-input", type: "search",
+        className: "form-input", type: "search", id: "knowledge-search",
         placeholder: S.knowledgeSearchPlaceholder,
         value: state.knowledgeQuery || "",
         "aria-label": S.knowledgeSearchPlaceholder,
@@ -1852,6 +1852,7 @@ function showShortcutHelp() {
     { key: "Esc", desc: S.shortcutEsc },
     { key: "t", desc: S.shortcutTheme },
     { key: "g h", desc: S.shortcutNavHome },
+    { key: "g k", desc: S.navKnowledge },
     { key: "g s", desc: S.shortcutNavSettings },
     { key: "r", desc: S.shortcutRefresh },
   ];
@@ -1885,7 +1886,8 @@ document.addEventListener("keydown", (e) => {
 
   if (e.key === "/") {
     e.preventDefault();
-    const search = document.getElementById("fact-search");
+    const search = document.getElementById("fact-search")
+      || document.getElementById("knowledge-search");
     if (search) search.focus();
     return;
   }
@@ -1900,6 +1902,10 @@ document.addEventListener("keydown", (e) => {
     if (state.screen === "session" && state.sessionTab === "facts") {
       e.preventDefault();
       showAddFactDialog();
+    } else if (state.screen === "knowledge") {
+      e.preventDefault();
+      const input = document.getElementById("knowledge-path");
+      if (input) input.focus();
     }
     return;
   }
@@ -1914,6 +1920,7 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (state.screen === "session") loadSession(state.sessionId);
     else if (state.screen === "settings") loadSettings();
+    else if (state.screen === "knowledge") loadKnowledge();
     else loadHome();
     return;
   }
@@ -1927,6 +1934,7 @@ document.addEventListener("keydown", (e) => {
   if (goPending) {
     goPending = false;
     if (e.key === "h") { e.preventDefault(); loadHome(); return; }
+    if (e.key === "k") { e.preventDefault(); loadKnowledge(); return; }
     if (e.key === "s") { e.preventDefault(); loadSettings(); return; }
   }
 });
