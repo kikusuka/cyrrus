@@ -423,8 +423,9 @@ downloads model weights. Cost is the reason it is not the default: even with
 cached vectors, each semantic query pays one model call (~0.1 s on the
 measurement host) against ~2 ms for keyword-only retrieval.
 
-`memory.embedding_min_score` is 0.7 in the shipped config-file defaults;
-direct `MemoryVault`/`Projector` construction defaults to 0.60.
+`memory.embedding_min_score` defaults to 0.60 everywhere — config file,
+gateway, `Projector`, and direct `MemoryVault` construction — the only
+threshold with measured paraphrase recall 1.000 at intact precision.
 
 ## Profile memory
 

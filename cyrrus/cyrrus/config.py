@@ -27,7 +27,7 @@ DEFAULTS = {
         "db_path": None,  # Will use default_db_path() if None
         "retrieval": "keyword",  # "keyword" or "hybrid"
         "max_facts_per_session": 50,
-        "embedding_min_score": 0.7,
+        "embedding_min_score": 0.6,
         # Fact injection floor relative to the best BM25 score. Candidates
         # below min_relative_score * top_score are dropped (top-1 is kept).
         "min_relative_score": 0.5,

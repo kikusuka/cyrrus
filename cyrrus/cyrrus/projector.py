@@ -250,7 +250,7 @@ class Projector:
         memory_max_fact_value_length: int = 2000,
         max_memory_facts: int = 5,
         max_memory_tokens: Optional[int] = None,
-        embedding_min_score: float = 0.68,
+        embedding_min_score: float = 0.6,
         router: object = None,
         memory: object = None,
         knapsack: object = None,

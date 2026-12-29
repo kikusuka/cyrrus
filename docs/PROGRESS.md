@@ -715,6 +715,17 @@ skipped, 2 failed in 1807.99s**, the two failures being the pre-existing
 
 Still unmeasured here: non-English paraphrases and the config-file threshold path.
 
+**M3.2 close-out decision (2026-12-29):** the four default sites disagreed —
+`MemoryVault`/`Projector` code default was already 0.60, but the config-file
+default (`memory.embedding_min_score`), the gateway fallback, the `Projector`
+constructor default and `tools.py` still said 0.68/0.7 — values never measured.
+All four now default to **0.60**, the only threshold with measured
+recall 1.000 at intact precision. Retrieval default stays `keyword`:
+embeddings remain opt-in (`retrieval: "hybrid"`) because a semantic query costs
+~100 ms fixed on this host vs ~2 ms keyword, plus the `embeddings` extra. The
+M3.2 decision is therefore: **lexical default, measured-opt-in embeddings at
+0.60** — recorded here so it is a decision, not drift.
+
 ### M3.1 answer-quality harness (2026-12-08)
 
 `devtools/bench/answers.py` measures what a model does with each strategy's context, which is the
