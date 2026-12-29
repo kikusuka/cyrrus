@@ -243,6 +243,12 @@ function friendlyReason(reason) {
     expired: S.reasonExpired,
     included: "Matched this request",
     pinned: "Pinned fact",
+    "below threshold": "Below the score threshold",
+    "beyond embedding cap": "Held back by the embedding cap",
+    "over fact cap": "Over the per-session fact cap",
+    "over token budget": S.reasonMaxTokens,
+    "over knowledge budget": "Over the knowledge token budget",
+    "ghost expired": "Aged out of the tray",
   };
   return map[reason] || reason.replace(/_/g, " ");
 }
