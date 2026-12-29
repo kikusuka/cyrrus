@@ -263,7 +263,7 @@ def test_trace_last_after_chat_is_prompt_safe(tmp_path):
         response = harness.call("GET", "/cyrrus/api/v1/trace/last")
         assert response.status == 200, (response.status, response.body[:200])
         body = response.json()
-        assert set(body) == {"available", "session", "at", "injected_tokens", "values_hidden", "candidates"}
+        assert set(body) == {"available", "session", "at", "injected_tokens", "values_hidden", "candidates", "knowledge"}
         assert body["available"] is True
         assert body["session"] == "work"
         assert body["values_hidden"] is True

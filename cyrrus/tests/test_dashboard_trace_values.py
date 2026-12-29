@@ -114,7 +114,8 @@ def test_enabling_trace_values_exposes_recorded_fact_values(tmp_path, monkeypatc
         assert "Lisbon" in values, body
         assert b"TRACE_UNIQUE_9182" not in response.body
         assert set(body) == {
-            "available", "session", "at", "injected_tokens", "values_hidden", "candidates"
+            "available", "session", "at", "injected_tokens", "values_hidden",
+            "candidates", "knowledge",
         }, body
     finally:
         harness.close()
