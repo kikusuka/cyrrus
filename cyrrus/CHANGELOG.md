@@ -1,5 +1,57 @@
 # Changelog
 
+## Unreleased
+
+Everything below lands after 0.3.0 and is not yet on PyPI. Milestone detail and
+measured evidence live in `docs/PROGRESS.md`; API stability commitments are in
+`docs/STABILITY.md`.
+
+### Added
+- **Dashboard (web UI + local API):** session/fact/trace/history views, settings,
+  knowledge page; token-authenticated `/cyrrus/api/v1` surface.
+- **Document knowledge base (local RAG):** ingest files/folders (text, markdown;
+  PDF via `pip install cyrrus[pdf]`), chunked BM25 retrieval through the same
+  candidate pipeline as facts, its own token-budget slice, citations in traces,
+  dashboard management. Document text is treated as untrusted data.
+- **Stable library API:** `cyrrus.Cyrrus` / `cyrrus.AsyncCyrrus` —
+  `remember`, `recall`, `context_for(messages)`, `forget`, `history`,
+  `facts`, `sessions` — plus `compact_messages` for deterministic history
+  compaction. `LIBRARY_API_VERSION = "1"`.
+- **Profile memory:** stable identity/preference facts are always considered
+  for generic questions ("tell me about myself"), labelled `profile` in traces,
+  editable via config.
+- **Spoken corrections:** "I no longer like X" / "actually it's Y" retire
+  matching facts across keys (visible in History, never silent); negated
+  preferences store as `user_dislike`.
+- **Opt-in LLM consolidation:** `memory.consolidation` lets the user's own
+  model propose add/update/delete/noop decisions per fact. Off by default;
+  measured against a labelled set (see PROGRESS).
+- **Topic expiry:** facts not injected for `memory.fact_ttl_days` (default 30)
+  stop competing for context — never deleted, shown as `expired` in traces.
+  Profile facts exempt.
+- **Startup warming:** `warmup_sessions` (default 8) pre-builds retrieval
+  indexes on a background thread (~21x faster first retrieve per warmed
+  session at 50k facts).
+- `docs/`: threat model, stability promise, accessibility audit, compatibility
+  matrix, code-signing research, third-party licence inventory, CLA +
+  contributing guide.
+
+### Fixed
+- `embedding_min_score` now defaults to the measured 0.60 in every path
+  (config file, gateway, `Projector`, tools) — previously 0.68/0.7, values
+  never measured. Paraphrase recall 1.000 at intact precision.
+- Fact vectors are cached in SQLite (`fact_vectors`); semantic queries encode
+  only the query, not the corpus.
+- Semantic keyword pass now applies the same relative-score floor as keyword
+  retrieval; the embedding pass is a capped fallback (`embedding_max_additions=1`)
+  instead of an additive noise source.
+
+### Changed
+- `memory.embedding_min_score` config default 0.7 → 0.6 (measured value).
+- Retrieval remains keyword BM25 by default; embeddings stay opt-in
+  (`retrieval: "hybrid"`) at ~100 ms fixed per semantic query on the
+  measurement host vs ~2 ms keyword.
+
 ## 0.3.0
 
 First stable release. If you are upgrading from `0.2.0`, the `0.3.0b1`-`b6`
