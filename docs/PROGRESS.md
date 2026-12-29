@@ -562,6 +562,44 @@ Housekeeping: `dev = ["pytest>=7", "pytest-asyncio>=0.23"]` extra added
 to pyproject so fresh environments can run the suite (`pip install
 cyrrus[dev]`).
 
+### M5.3 accessibility audit (2026-12-29, `4679aa2`)
+
+`docs/A11Y_AUDIT.md` — keyboard reachability, focus order, contrast,
+screen-reader semantics for the dashboard. Fixes shipped with it:
+knowledge screen gained keyboard parity (the `k` shortcut was wired,
+focus management on ingest/remove/search controls) so every nav target
+and action is reachable without a mouse. Audit lists remaining gaps
+honestly (no automated axe run, contrast checked by inspection only).
+
+### M5.4 README/docs refresh (2026-12-29, `e316486`)
+
+`cyrrus/README.md` — stale "Known limitations" rewritten: corrections,
+profile memory, expiry and knowledge are no longer listed as missing;
+new sections for the library API (`remember`/`recall`/`context_for`/
+`compact_messages`) and document knowledge base; limitations section now
+states what is *actually* still true (0.5B-model answer ceiling,
+lexical-only default retrieval, embeddings opt-in cost).
+
+### Footprint measurement (2026-12-29, `5d07927`)
+
+`devtools/footprint_bench.py` now reads RSS on Windows via `psapi`
+(previously returned null — the `PROCESS_MEMORY_COUNTERS` struct had a
+wrong field type and the pseudo-handle needed an explicit restype).
+First full run on this host (Windows, Python 3.13.15, 1,000 seeded
+facts, 100 warm requests through the gateway):
+
+```
+rss_idle_mb   33.9
+rss_warm_mb   40.1
+latency_ms    median 20.7 / p95 43.0 / max 94.3
+core_dependencies 0
+```
+
+Consistent with the earlier "~28 MB idle" claim at small scale; the
+latency figure includes full HTTP round-trip + upstream stub, so the
+in-process overhead is lower. Pi run still outstanding (user action —
+roadmap track, not a milestone).
+
 ### M3.2 embeddings measured (2026-12-06, `devtools/bench/embedding_probe.py`)
 
 Model: `BAAI/bge-small-en-v1.5` (ONNX via `fastembed`, the shipping `embeddings` extra), on this
