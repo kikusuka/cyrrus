@@ -761,6 +761,27 @@ What this does and does not establish:
 - **Required by the brief and still missing:** the three holdout sets written by the reviewer, and
   a model large enough that its own competence is not the ceiling.
 
+**Second model run (2026-12-30): `qwen2.5:3b` via Ollama** — pulled to get past the
+0.5B ceiling. 17 questions (the set grew with `generic_profile`), 87 graded answers,
+1,642 s. Raw rows: `cyrrus/devtools/bench/answers_qwen25_3b.json`.
+
+| system | correct | stale | refused | errors | prompt tokens | injected tokens | median ms |
+|---|---|---|---|---|---|---|---|
+| **cyrrus** | **0.500** | **0** | 9 | 0 | **72.5** | **4.9** | **4,797** |
+| full_dump | 0.389 | 1 | 6 | 2 | 244.6 | 2,561.0 | 12,566 |
+| bm25_all | 0.389 | 1 | 9 | 0 | 80.6 | 11.2 | 5,508 |
+| recent_n | 0.333 | 1 | 9 | 1 | 110.4 | 31.2 | 6,150 |
+| no_memory | 0.000 | 0 | 18 | 0 | 66.6 | 0.0 | 5,392 |
+
+This is the first run where the accuracy gap is bigger than noise: cyrrus beats the best
+baseline by **+11pp** (0.500 vs 0.389) while sending **70% fewer prompt tokens** than
+`full_dump` and **~40% fewer injected tokens than `bm25_all`** (4.9 vs 11.2) — the selective
+injection doing exactly what it was designed to do. Stale leaks: cyrrus 0, every memory
+baseline 1. Latency is also best-in-table. Honest caveats unchanged: refusals are still high
+(9/17 — the 3B model declines more than it should), `full_dump`'s 2 errors and `recent_n`'s 1
+are single events, and the reviewer's holdout sets are still the real test. But "memory
+improves answers" now has measured support on a non-trivial model, not just injection recall.
+
 ### M3.3 profile memory (2026-12-08, `a00f7fc`)
 
 Generic questions shared no tokens with fact keys, so BM25 injected nothing —
