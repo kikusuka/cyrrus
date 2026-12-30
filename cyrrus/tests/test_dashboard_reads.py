@@ -293,10 +293,11 @@ def test_settings_get_exact_shape_and_key_set_flag(tmp_path, monkeypatch):
         assert response.status == 200, (response.status, response.body[:200])
         body = response.json()
         assert set(body) == {"memory", "provider", "gateway"}
-        assert set(body["memory"]) == {"min_relative_score", "max_df_fraction", "trace_values", "retrieval"}
+        assert set(body["memory"]) == {"min_relative_score", "max_df_fraction",
+                                       "trace_values", "retrieval", "profile_keys"}
         assert body["memory"] == {
             "min_relative_score": 0.5, "max_df_fraction": 0.5,
-            "trace_values": False, "retrieval": "bm25",
+            "trace_values": False, "retrieval": "bm25", "profile_keys": None,
         }
         assert set(body["provider"]) == {"service", "base_url", "model", "api_key"}
         assert body["provider"]["api_key"] == {"set": True}

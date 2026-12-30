@@ -117,6 +117,8 @@ const S = {
   retrievalBm25: "BM25 (keyword matching, runs locally, no external calls)",
   retrievalEmbedding: "Embedding (semantic search, needs an API endpoint)",
   retrievalHybrid: "Hybrid (both BM25 and embedding)",
+  profileKeys: "Profile keys",
+  profileKeysDesc: "Fact keys always considered for questions like \u201ctell me about myself\u201d. Comma-separated. Leave empty for the defaults; type \u201coff\u201d to disable profile memory.",
   provider: "Model provider",
   providerService: "Service",
   providerBaseUrl: "Base URL",
@@ -1571,6 +1573,21 @@ function renderSettings() {
   ]);
   rmGroup.appendChild(privNote);
   memPanel.appendChild(rmGroup);
+
+  /* Profile keys */
+  const profGroup = el("div", { className: "form-group" });
+  profGroup.appendChild(el("label", { className: "form-label", for: "setting-profile-keys" }, S.profileKeys));
+  profGroup.appendChild(el("p", { className: "form-hint mb-2" }, S.profileKeysDesc));
+  const profInput = el("input", {
+    className: "form-input",
+    id: "setting-profile-keys",
+    name: "profile_keys",
+    type: "text",
+    value: Array.isArray(s.memory.profile_keys) ? s.memory.profile_keys.join(", ") : "",
+    placeholder: "user_name, user_location, user_job, user_workplace, user_preference",
+  });
+  profGroup.appendChild(profInput);
+  memPanel.appendChild(profGroup);
   form.appendChild(memPanel);
 
   /* Provider section */
@@ -1621,6 +1638,13 @@ function renderSettings() {
   renderFooter();
 }
 
+function parseProfileKeys(raw) {
+  const text = (raw || "").trim();
+  if (!text) return null;          // empty -> built-in defaults
+  if (text.toLowerCase() === "off" || text === "-") return [];  // disable channel
+  return text.split(",").map((k) => k.trim()).filter(Boolean);
+}
+
 async function saveSettings(form) {
   const errBox = document.getElementById("settings-error");
   if (errBox) { errBox.classList.add("hidden"); clearEl(errBox); }
@@ -1630,6 +1654,7 @@ async function saveSettings(form) {
       min_relative_score: parseFloat(form.querySelector('[name="min_relative_score"]').value),
       trace_values: form.querySelector('[name="trace_values"]').checked,
       retrieval: form.querySelector('[name="retrieval"]').value,
+      profile_keys: parseProfileKeys(form.querySelector('[name="profile_keys"]').value),
     },
     provider: {
       service: form.querySelector('[name="service"]').value,

@@ -209,6 +209,50 @@ def test_settings_put_applies_subset_and_writes_secret_only_to_env(tmp_path, mon
         harness.close()
 
 
+def test_settings_put_profile_keys_live_and_persisted(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    harness = DashboardHarness(_config(tmp_path), _projector(tmp_path))
+    try:
+        vault = harness.gateway.projector.memory
+        assert "user_name" in vault.profile_keys  # defaults active
+
+        response = harness.call("PUT", "/cyrrus/api/v1/settings", body={
+            "memory": {"profile_keys": ["user_name", "user_role"]},
+        }, headers=_ui(harness))
+        assert response.status == 200, (response.status, response.body[:300])
+
+        settings = harness.call("GET", "/cyrrus/api/v1/settings").json()
+        assert settings["memory"]["profile_keys"] == ["user_name", "user_role"]
+        assert vault.profile_keys == {"user_name", "user_role"}
+
+        config_text = (get_user_config_dir() / "cyrrus.config.json").read_text(
+            encoding="utf-8")
+        assert json.loads(config_text)["memory"]["profile_keys"] == [
+            "user_name", "user_role"]
+
+        # null restores the built-in defaults
+        response = harness.call("PUT", "/cyrrus/api/v1/settings", body={
+            "memory": {"profile_keys": None},
+        }, headers=_ui(harness))
+        assert response.status == 200
+        assert "user_location" in vault.profile_keys
+        assert "user_role" not in vault.profile_keys
+    finally:
+        harness.close()
+
+
+def test_settings_put_profile_keys_rejects_non_list(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    harness = DashboardHarness(_config(tmp_path), _projector(tmp_path))
+    try:
+        response = harness.call("PUT", "/cyrrus/api/v1/settings", body={
+            "memory": {"profile_keys": "user_name"},
+        }, headers=_ui(harness))
+        _error(response, 422, "invalid_settings")
+    finally:
+        harness.close()
+
+
 @pytest.mark.parametrize("body", [
     {"memory": {"retrieval": "magic"}},
     {"memory": {"min_relative_score": 2}},

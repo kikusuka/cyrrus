@@ -494,6 +494,7 @@ def _settings_get(gateway):
             "max_df_fraction": memory.get("max_df_fraction", 0.5),
             "trace_values": bool(memory.get("trace_values", False)),
             "retrieval": "hybrid" if memory.get("retrieval") == "hybrid" else "bm25",
+            "profile_keys": memory.get("profile_keys"),
         },
         "provider": {
             "service": provider.get("service"),
@@ -522,7 +523,8 @@ def _apply_config(gateway, validated):
     projector = getattr(gateway, "projector", None)
     memory = getattr(projector, "memory", None)
     settings = validated.get("memory", {})
-    for name in ("trace_values", "min_relative_score", "max_df_fraction"):
+    for name in ("trace_values", "min_relative_score", "max_df_fraction",
+                 "profile_keys"):
         if name in settings and hasattr(memory, name):
             setattr(memory, name, settings[name])
     # The projector decides whether a *new* trace carries values; the memory
@@ -616,7 +618,8 @@ def _export(gateway, session):
 
 
 _SETTING_FIELDS = {
-    "memory": ("min_relative_score", "max_df_fraction", "trace_values", "retrieval"),
+    "memory": ("min_relative_score", "max_df_fraction", "trace_values",
+               "retrieval", "profile_keys"),
     "provider": ("service", "base_url", "model", "api_key"),
     "gateway": ("mode", "session"),
 }

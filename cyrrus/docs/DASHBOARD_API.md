@@ -89,13 +89,15 @@ Every candidate `reason` is one of this closed set:
 
 `GET /cyrrus/api/v1/settings` ->
 ```
-{"memory":{"min_relative_score":0.5,"max_df_fraction":0.5,"trace_values":false,"retrieval":"bm25"},
+{"memory":{"min_relative_score":0.5,"max_df_fraction":0.5,"trace_values":false,"retrieval":"bm25","profile_keys":null},
  "provider":{"service":"ollama","base_url":"http://127.0.0.1:11434/v1","model":"llama3.1","api_key":{"set":false}},
  "gateway":{"mode":"inject","session":"default"}}
 ```
 `PUT /cyrrus/api/v1/settings` with any subset of the above (except secrets) ->
 `{"saved":true,"restart_required":false}`; invalid values: 422 with the error object
 (use the existing config validation). `provider.api_key` may be sent write-only as a string.
+`memory.profile_keys` is a list of fact keys for the profile channel (M3.3),
+`null` for the built-in defaults, or `[]` to disable it; changes apply live.
 
 `GET /cyrrus/api/v1/knowledge/sources` ->
 `{"sources":[{"path":"/docs/handbook.txt","kind":"text","size":2048,"mtime":...,"ingested_at":...,"chunks":4}]}`
@@ -188,7 +190,7 @@ curl -sS -w '\n%{http_code}' http://127.0.0.1:8787/cyrrus/api/v1/trace/last
 200
 
 curl -sS -w '\n%{http_code}' http://127.0.0.1:8787/cyrrus/api/v1/settings
-{"memory": {"min_relative_score": 0.5, "max_df_fraction": 0.5, "trace_values": false, "retrieval": "bm25"}, "provider": {"service": "ollama", "base_url": "http://127.0.0.1:17449/v1", "model": "test-model", "api_key": {"set": false}}, "gateway": {"mode": "inject", "session": "default"}}
+{"memory": {"min_relative_score": 0.5, "max_df_fraction": 0.5, "trace_values": false, "retrieval": "bm25", "profile_keys": null}, "provider": {"service": "ollama", "base_url": "http://127.0.0.1:17449/v1", "model": "test-model", "api_key": {"set": false}}, "gateway": {"mode": "inject", "session": "default"}}
 200
 
 curl -sS -w '\n%{http_code}' http://127.0.0.1:8787/cyrrus/api/v1/setup/status

@@ -445,7 +445,9 @@ turn, within a fixed budget, regardless of the query:
 ```
 
 `profile_keys: null` (the default) uses the built-in set above; `[]` disables
-the channel. Profile facts are ordinary facts — you can edit or delete them in
+the channel. The key list is also editable in the dashboard under Settings →
+Memory → Profile keys (comma-separated; empty restores defaults, `off` disables).
+Profile facts are ordinary facts — you can edit or delete them in
 the dashboard like any other — and each injection is traced with the reason
 `profile`, rendered in the prompt as `About the user (profile): …`.
 
