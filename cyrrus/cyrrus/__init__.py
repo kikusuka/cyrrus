@@ -14,6 +14,7 @@ from . import providers
 from .backend import MemoryBackend
 from .sqlite_backend import SQLiteBackend, get_backend, close_backend
 from .renderers import compact
+from .library import AsyncCyrrus, Cyrrus, LIBRARY_API_VERSION, compact_messages
 from .plugins import (
     BM25Retriever,
     Packer,
@@ -53,5 +54,9 @@ __all__ = [
     "list_plugins",
     "estimate_tokens",
     "compact",
+    "Cyrrus",
+    "AsyncCyrrus",
+    "compact_messages",
+    "LIBRARY_API_VERSION",
     "__version__",
 ]

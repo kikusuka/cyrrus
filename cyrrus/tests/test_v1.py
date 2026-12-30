@@ -1036,9 +1036,9 @@ async def test_integration_fact_labels_default_and_compact(tmp_path):
             await bot.process(turns[2], session_id="s1")
 
         expected_default = (
-            "You are helpful.\n\nAbout the user: location: Lisbon\n"
-            "About the user: name: Alice\n"
-            "About the user: workplace: Acme Robotics"
+            "You are helpful.\n\nAbout the user (profile): location: Lisbon\n"
+            "About the user (profile): name: Alice\n"
+            "About the user (profile): workplace: Acme Robotics"
         )
         assert recorded["default"] == expected_default, (
             "default renderer output mismatch.\n"

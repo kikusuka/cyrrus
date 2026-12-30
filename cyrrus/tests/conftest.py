@@ -11,3 +11,11 @@ def _cyrrus_default_db_tmp_path(tmp_path, monkeypatch):
     monkeypatch.setenv("CYRRUS_DB_PATH", str(db_file))
     yield
     monkeypatch.delenv("CYRRUS_DB_PATH", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _cyrrus_user_config_tmp_path(tmp_path, monkeypatch):
+    """Keep dashboard config and .env writes inside tmp_path for every test."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
+    yield

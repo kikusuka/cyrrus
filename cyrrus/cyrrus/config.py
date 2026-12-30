@@ -27,7 +27,7 @@ DEFAULTS = {
         "db_path": None,  # Will use default_db_path() if None
         "retrieval": "keyword",  # "keyword" or "hybrid"
         "max_facts_per_session": 50,
-        "embedding_min_score": 0.7,
+        "embedding_min_score": 0.6,
         # Fact injection floor relative to the best BM25 score. Candidates
         # below min_relative_score * top_score are dropped (top-1 is kept).
         "min_relative_score": 0.5,
@@ -38,7 +38,37 @@ DEFAULTS = {
         "trace_values": False,
         # Number of most-recently-used sessions whose retrieval index the
         # gateway warms in a background thread at startup. 0 disables warm-up.
-        "warmup_sessions": 0,
+        "warmup_sessions": 8,
+        # Topic expiry (M3.5): facts not injected within this many days stop
+        # being injected (they are never deleted). last_accessed refreshes on
+        # every injection, so facts that are actually used never expire.
+        # Applies to the default indexed keyword retriever only. 0 disables.
+        "fact_ttl_days": 30,
+        # Optional LLM consolidation (M3.4): OFF by default — heuristics
+        # (supersession, spoken-correction retirement, topic expiry) remain
+        # the pipeline. true/"llm" lets the configured model propose
+        # add/update/delete/noop decisions for newly extracted facts.
+        # PRIVACY: fact keys and values are sent to the model endpoint for
+        # those decisions — a second, automatic use of your memories.
+        "consolidation": False,
+        # Profile memory (M3.3): stable fact keys injected every turn within a
+        # small budget, so generic questions are not answered blind. null
+        # means the built-in default set; an empty list disables the channel.
+        "profile_keys": None,
+        "profile_max_facts": 10,
+        "profile_max_tokens": 100,
+    },
+    "knowledge": {
+        # Local document RAG (M4.1): ingested text/markdown chunks (PDF via
+        # optional pypdf) are retrieved with the same BM25 pipeline as facts,
+        # under their own per-turn token slice — separate from the fact
+        # budget. Document text is untrusted data: excerpts are delimited in
+        # the prompt and never fed to the fact extractor. Chunks stay local;
+        # they reach the model endpoint only when injected into a prompt.
+        "enabled": True,
+        "db_path": None,   # defaults to memory.db_path, then default_db_path()
+        "max_tokens": 500, # separate budget slice per turn; 0 disables packing
+        "max_chunks": 3,   # max document excerpts injected per turn
     },
     "context": {
         "renderer": "default",  # "default" or "compact"
@@ -72,16 +102,19 @@ DEFAULTS = {
 
 def get_user_config_dir() -> Path:
     """
-    Get the per-user configuration directory.
+    Get the per-user configuration/data directory.
 
-    Windows: %LOCALAPPDATA%\\cyrrus\\ (or ~\\cyrrus if LOCALAPPDATA missing)
-    macOS/Linux: $XDG_DATA_HOME/cyrrus/ or ~/.local/share/cyrrus/
+    Windows: %LOCALAPPDATA%\\Cyrrus\\ (or ~\\Cyrrus if LOCALAPPDATA missing)
+    macOS:   ~/Library/Application Support/Cyrrus/
+    Linux:   $XDG_DATA_HOME/cyrrus/ or ~/.local/share/cyrrus/
 
     The directory is created if it doesn't exist.
     """
     if sys.platform == "win32":
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-        folder = Path(base) / "cyrrus"
+        folder = Path(base) / "Cyrrus"
+    elif sys.platform == "darwin":
+        folder = Path(os.path.expanduser("~/Library/Application Support")) / "Cyrrus"
     else:
         base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
         folder = Path(base) / "cyrrus"
@@ -90,9 +123,31 @@ def get_user_config_dir() -> Path:
     return folder
 
 
+def get_logs_dir() -> Path:
+    """Get the per-user logs directory, creating it if missing."""
+    logs = get_user_config_dir() / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    return logs
+
+
+def get_lock_path() -> Path:
+    """Get the per-user single-instance lock file path."""
+    return get_user_config_dir() / "cyrrus.lock"
+
+
+def get_user_dotenv_path() -> Path:
+    """Get the per-user .env file path."""
+    return get_user_config_dir() / ".env"
+
+
 def get_user_config_path() -> Path:
     """Get the path to the per-user settings file."""
     return get_user_config_dir() / "cyrrus.config.json"
+
+
+def get_user_dotenv_path() -> Path:
+    """Get the .env that lives beside the per-user settings file."""
+    return get_user_config_dir() / ".env"
 
 
 def get_project_config_path(project_dir: Optional[Path] = None) -> Path:
@@ -216,6 +271,50 @@ def validate_config(config: Dict[str, Any]) -> Dict[str, Any]:
         if "warmup_sessions" in memory and memory["warmup_sessions"] is not None:
             if not isinstance(memory["warmup_sessions"], int) or memory["warmup_sessions"] < 0:
                 raise ValueError("memory.warmup_sessions must be a non-negative integer")
+        if "fact_ttl_days" in memory and memory["fact_ttl_days"] is not None:
+            value = memory["fact_ttl_days"]
+            if (
+                not isinstance(value, (int, float))
+                or isinstance(value, bool)
+                or value < 0
+            ):
+                raise ValueError("memory.fact_ttl_days must be a non-negative number")
+        if "consolidation" in memory and memory["consolidation"] is not None:
+            value = memory["consolidation"]
+            if not isinstance(value, (bool, str)):
+                raise ValueError(
+                    "memory.consolidation must be a boolean or 'llm'/'off'"
+                )
+        if "profile_keys" in memory and memory["profile_keys"] is not None:
+            keys = memory["profile_keys"]
+            if not isinstance(keys, list) or not all(
+                isinstance(key, str) and key.strip() for key in keys
+            ):
+                raise ValueError(
+                    "memory.profile_keys must be a list of non-empty strings"
+                )
+        for name in ("profile_max_facts", "profile_max_tokens"):
+            if name in memory and memory[name] is not None:
+                value = memory[name]
+                if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                    raise ValueError("memory.%s must be a non-negative integer" % name)
+
+    # Validate knowledge section (M4.1 local RAG)
+    if "knowledge" in normalized:
+        knowledge = normalized["knowledge"]
+        if not isinstance(knowledge, dict):
+            raise ValueError("knowledge must be a dict")
+        if "enabled" in knowledge and knowledge["enabled"] is not None:
+            if not isinstance(knowledge["enabled"], bool):
+                raise ValueError("knowledge.enabled must be a boolean")
+        if "db_path" in knowledge and knowledge["db_path"] is not None:
+            if not isinstance(knowledge["db_path"], str) or not knowledge["db_path"]:
+                raise ValueError("knowledge.db_path must be a non-empty string")
+        for name in ("max_tokens", "max_chunks"):
+            if name in knowledge and knowledge[name] is not None:
+                value = knowledge[name]
+                if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                    raise ValueError("knowledge.%s must be a non-negative integer" % name)
 
     # Validate context section
     if "context" in normalized:
@@ -437,11 +536,24 @@ def load_dotenv(path: Optional[Path] = None) -> Dict[str, str]:
     return result
 
 
+def _find_git_root(start: Path) -> Optional[Path]:
+    """Return the nearest ancestor containing .git, or None outside a repo."""
+    current = Path(start).resolve()
+    while True:
+        if (current / ".git").exists():
+            return current
+        if current.parent == current:
+            return None
+        current = current.parent
+
+
 def update_dotenv(key: str, value: str, path: Optional[Path] = None) -> None:
     """
     Update or add a key in a .env file.
 
-    Ensures .env is listed in .gitignore (creates it if missing).
+    Inside a git repository, ensures .env is listed in that repository's
+    .gitignore.  Outside a repository no .gitignore is created or modified:
+    a per-user config directory is not a project.
 
     Args:
         key: Environment variable name.
@@ -451,18 +563,23 @@ def update_dotenv(key: str, value: str, path: Optional[Path] = None) -> None:
     if path is None:
         path = Path.cwd() / ".env"
 
-    # Ensure .gitignore exists and contains .env
-    gitignore_path = Path.cwd() / ".gitignore"
-    gitignore_lines = []
-    if gitignore_path.exists():
-        with open(gitignore_path, "r", encoding="utf-8") as f:
-            gitignore_lines = f.read().splitlines()
+    path.parent.mkdir(parents=True, exist_ok=True)
 
-    if ".env" not in gitignore_lines:
-        with open(gitignore_path, "a", encoding="utf-8") as f:
-            if gitignore_lines and not gitignore_lines[-1]:
-                f.write("\n")
-            f.write(".env\n")
+    # Only a real git repository has a .gitignore we own.  In particular the
+    # per-user config directory must not sprout one.
+    git_root = _find_git_root(Path(path).parent)
+    if git_root is not None:
+        gitignore_path = git_root / ".gitignore"
+        gitignore_lines = []
+        if gitignore_path.exists():
+            with open(gitignore_path, "r", encoding="utf-8") as f:
+                gitignore_lines = f.read().splitlines()
+
+        if ".env" not in gitignore_lines:
+            with open(gitignore_path, "a", encoding="utf-8") as f:
+                if gitignore_lines and not gitignore_lines[-1]:
+                    f.write("\n")
+                f.write(".env\n")
 
     # Read existing .env content
     existing_lines = []

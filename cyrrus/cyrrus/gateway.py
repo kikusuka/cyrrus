@@ -10,19 +10,43 @@ import hmac
 import json
 import logging
 import os
+import socket
 import threading
 import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
-from .config import load_dotenv
+from . import dashboard_api, dashboard_static
+from .config import get_user_dotenv_path, load_dotenv
 from .projector import Projector
 
 log = logging.getLogger(__name__)
 MAX_BODY = 10 * 1024 * 1024
+BODY_READ_TIMEOUT = 5.0
+
+
+def _load_dotenv_values():
+    """Load the project .env and then the per-user config .env.
+
+    The installed app's working directory is arbitrary, so the user config
+    directory is the durable location; a project .env is still honoured for
+    CLI users.  Real environment variables keep their usual precedence.
+    """
+    values = load_dotenv()
+    values.update(load_dotenv(get_user_dotenv_path()))
+    return values
+
+
+def _load_gateway_dotenv(config_dir=None):
+    """Load .env from the user/config directory, overridden by cwd .env."""
+    env_path = Path(config_dir) / ".env" if config_dir is not None else get_user_dotenv_path()
+    merged = load_dotenv(path=env_path)
+    merged.update(load_dotenv())
+    return merged
 
 
 class _GatewayServer(ThreadingHTTPServer):
@@ -75,18 +99,42 @@ def _safe_trace(trace):
 class Gateway:
     """State and request handling for :class:`ThreadingHTTPServer`."""
 
-    def __init__(self, config, projector=None, log_prompts=False):
+    def __init__(self, config, projector=None, log_prompts=False, config_dir=None):
         self.config = config
+        self.config_dir = Path(config_dir) if config_dir is not None else None
         self.options = config["gateway"]
         self.log_prompts = log_prompts
-        self.dotenv = load_dotenv()
+        # Random per process, injected into index.html and never persisted.
+        self.ui_token = dashboard_api.new_ui_token()
+        if not isinstance(self.options.get("ui"), dict):
+            self.options["ui"] = {}
+        self.options["ui"].setdefault(
+            "enabled",
+            dashboard_static.ui_enabled(self.options, self.options.get("host", "127.0.0.1")),
+        )
+        self.static_site = dashboard_static.StaticSite()
+        self.dotenv = _load_gateway_dotenv(self.config_dir)
         self.lock = threading.Lock()
+        self.started_at = time.time()
         self.traces = deque(maxlen=50)
+        self._token_lock = threading.Lock()
+        self._token_stats = {"last": 0, "total": 0, "turns": 0}
+        # Dashboard reads can touch SQLite (and, for setup detection, the
+        # network).  They run here instead of on the gateway's single asyncio
+        # loop so a slow dashboard request cannot delay a chat context build.
+        self._dashboard_pool = concurrent.futures.ThreadPoolExecutor(
+            max_workers=8, thread_name_prefix="cyrrus-dashboard"
+        )
         # Every counter key is created up front and every change goes through
         # bump()/counter() under this lock: ``counters[k] += 1`` is a
         # read-modify-write, so concurrent handler threads could lose increments, and
         # a lazily added key would resize the dict while /cyrrus/status iterates it.
         self._counters_lock = threading.Lock()
+        # Dashboard config writes are read-modify-write on self.config plus a
+        # disk write and a live re-apply.  Overlapping PUT /settings and POST
+        # /setup must compose instead of letting the last writer replay a stale
+        # snapshot and silently drop the other request's change.
+        self._config_lock = threading.RLock()
         self.counters = {"requests": 0, "injected": 0, "skipped": 0, "fail_open": 0,
                          "record_refused": 0}
         self.projector = projector or self._make_projector()
@@ -238,6 +286,31 @@ class Gateway:
         with self._counters_lock:
             return dict(self.counters)
 
+    def run_dashboard(self, func, *args, **kwargs):
+        """Run a blocking dashboard operation off the gateway event loop."""
+        with self._bg_cv:
+            if self._closed or self._stopping:
+                raise RuntimeError("gateway is shutting down")
+        future = self._dashboard_pool.submit(func, *args, **kwargs)
+        return future.result(timeout=self._context_timeout())
+
+    def record_injected_tokens(self, tokens):
+        with self._token_lock:
+            self._token_stats["last"] = int(tokens)
+            self._token_stats["total"] += int(tokens)
+            self._token_stats["turns"] += 1
+
+    def token_snapshot(self):
+        with self._token_lock:
+            stats = dict(self._token_stats)
+        turns = stats["turns"]
+        average = float(stats["total"]) / turns if turns else 0.0
+        return {
+            "last_turn_injected": stats["last"],
+            "avg_injected_per_turn": round(average, 2),
+            "turns_seen": turns,
+        }
+
     def pending_turns(self):
         """Turns the shutdown drain is still waiting for: queued plus in flight."""
         with self._bg_cv:
@@ -374,6 +447,9 @@ class Gateway:
             self._loop_thread.join(timeout=budget)
             if self._loop_thread.is_alive():
                 log.warning("Cyrrus event loop thread did not exit within %ss.", budget)
+        executor = getattr(self, "_dashboard_pool", None)
+        if executor is not None:
+            executor.shutdown(wait=True)
         self._loop = None
         self._loop_thread = None
 
@@ -382,13 +458,14 @@ class Gateway:
         """Optionally warm retrieval indexes for the most-recently-used
         sessions on a background daemon thread.
 
-        Gated by ``memory.warmup_sessions`` (0 = disabled, the default). Never
-        blocks startup or request handling: the thread is a daemon, does its
-        own bounded work under the backend's connection lock, and swallows any
-        error. Silently skipped for backends without warm-up support.
+        Gated by ``memory.warmup_sessions`` (0 = disabled; default is 8,
+        matching the built-in config default). Never blocks startup or
+        request handling: the thread is a daemon, does its own bounded work
+        under the backend's connection lock, and swallows any error.
+        Silently skipped for backends without warm-up support.
         """
         try:
-            count = int(self.config.get("memory", {}).get("warmup_sessions", 0) or 0)
+            count = int(self.config.get("memory", {}).get("warmup_sessions", 8) or 0)
         except (TypeError, ValueError):
             count = 0
         if count <= 0:
@@ -423,16 +500,33 @@ class Gateway:
 
         memory = self.config.get("memory", {})
         context = self.config.get("context", {})
+        knowledge_cfg = self.config.get("knowledge", {})
+        knowledge = None
+        if knowledge_cfg.get("enabled", True):
+            from .knowledge import KnowledgeBase
+            knowledge = KnowledgeBase(
+                db_path=knowledge_cfg.get("db_path") or memory.get("db_path")
+            )
         return Projector(
             slides, unused_llm, max_context_tokens=context.get("max_context_tokens", 4000),
             memory_db_path=memory.get("db_path"),
             max_memory_facts=memory.get("max_facts_per_session", 50),
-            embedding_min_score=memory.get("embedding_min_score", 0.68),
+            embedding_min_score=memory.get("embedding_min_score", 0.6),
             trace_values=memory.get("trace_values", False),
             min_relative_score=memory.get("min_relative_score", 0.5),
             max_df_fraction=memory.get("max_df_fraction", 0.5),
+            profile_keys=memory.get("profile_keys"),
+            profile_max_facts=memory.get("profile_max_facts"),
+            profile_max_tokens=memory.get("profile_max_tokens"),
             plugins=self.config.get("plugins") or {},
+            knowledge=knowledge,
+            knowledge_max_tokens=knowledge_cfg.get("max_tokens", 500),
+            knowledge_max_chunks=knowledge_cfg.get("max_chunks", 3),
         )
+
+    def reload_dotenv(self):
+        """Re-read .env after the dashboard has written a new secret."""
+        self.dotenv = _load_dotenv_values()
 
     def _secret(self, env_name):
         return os.environ.get(env_name) or self.dotenv.get(env_name)
@@ -483,6 +577,10 @@ class Gateway:
             return original, session, user_text, {"skipped": True}
         try:
             context, trace = self._submit(self.projector.build_context(user_text, session))
+            injected = self.projector._estimate_tokens(context or "")
+            if isinstance(trace, dict):
+                trace["_injected_tokens"] = injected
+            self.record_injected_tokens(injected)
             result = copy.deepcopy(payload)
             if not has_tools:
                 result["messages"] = self._inject(messages, context)
@@ -579,6 +677,12 @@ class Gateway:
     def add_trace(self, session, trace, started):
         item = _safe_trace(trace)
         item["timing_ms"] = int((time.time() - started) * 1000)
+        # Internal metadata consumed by /cyrrus/api/v1/trace/last.  It is
+        # prompt-safe (a timestamp and a token count) and the legacy
+        # /cyrrus/last endpoint keeps its existing compatible field set plus
+        # these two entries.
+        item["_at"] = time.time()
+        item["_injected_tokens"] = trace.get("_injected_tokens", 0) if isinstance(trace, dict) else 0
         if self.log_prompts:
             item["context"] = trace.get("system_message", "")
         with self.lock:
@@ -596,6 +700,104 @@ def make_handler(gateway):
             data = json.dumps(payload).encode("utf-8")
             self.send_response(status); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
 
+        def _send_bytes(self, status, body, headers=None, head=False):
+            headers = dict(headers or {})
+            content_type = headers.pop("Content-Type", dashboard_api.JSON_CONTENT_TYPE)
+            headers.pop("Content-Length", None)
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            for key, value in headers.items():
+                self.send_header(key, value)
+            self.end_headers()
+            if not head and body:
+                self.wfile.write(body)
+
+        def _read_body(self):
+            """Read the JSON body with a hard deadline, even if the peer stalls."""
+            previous = self.connection.gettimeout()
+            self.connection.settimeout(BODY_READ_TIMEOUT)
+            try:
+                return dashboard_api.read_json_body(
+                    self.headers, self.rfile, MAX_BODY
+                )
+            except (socket.timeout, TimeoutError):
+                self.close_connection = True
+                raise dashboard_api.DashboardError(
+                    408, "body_timeout", "The request body was not received in time."
+                )
+            finally:
+                try:
+                    self.connection.settimeout(previous)
+                except OSError:
+                    pass
+
+        def _discard_body(self):
+            """Drain an unread request body so Windows clients can read our error."""
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except (TypeError, ValueError):
+                return
+            if length <= 0:
+                return
+            previous = self.connection.gettimeout()
+            try:
+                self.connection.settimeout(BODY_READ_TIMEOUT)
+                dashboard_api.drain_body(self.rfile, length)
+            except (socket.timeout, TimeoutError, OSError):
+                self.close_connection = True
+            finally:
+                try:
+                    self.connection.settimeout(previous)
+                except OSError:
+                    pass
+
+        def _json_error(self, status, code, message, head=False):
+            body = json.dumps(
+                dashboard_api.error_payload(code, message), ensure_ascii=False
+            ).encode("utf-8")
+            self._send_bytes(status, body, head=head)
+
+        def _dashboard_request(self, method):
+            """Handle /, /ui/* and /cyrrus/api/v1/*; False for legacy routes."""
+            path = urlsplit(self.path).path
+            if not dashboard_api.is_dashboard_path(path):
+                return False
+            body_read = False
+            try:
+                port = self.server.server_address[1]
+                dashboard_api.check_host(self.headers, port, gateway.config)
+                if dashboard_api.is_dashboard_api(path):
+                    if not gateway.authorize(self.headers):
+                        raise dashboard_api.DashboardError(
+                            401, "unauthorized", "A valid bearer key is required."
+                        )
+                payload = None
+                if method not in ("GET", "HEAD"):
+                    dashboard_api.check_ui_token(self.headers, gateway.ui_token)
+                    dashboard_api.check_origin(self.headers, port, gateway.config)
+                    body_read = True
+                    payload = self._read_body()
+                response = dashboard_api.dispatch(
+                    gateway, method, self.path, urlsplit(self.path).query,
+                    payload, self.headers,
+                )
+                self._send_bytes(
+                    response.status, response.body, headers=response.headers,
+                    head=(method == "HEAD"),
+                )
+            except dashboard_api.DashboardError as exc:
+                if not body_read:
+                    self._discard_body()
+                self._json_error(exc.status, exc.code, exc.message, head=(method == "HEAD"))
+            except Exception as exc:  # noqa: BLE001 - never leak a traceback to the client
+                if not body_read:
+                    self._discard_body()
+                log.error("Cyrrus dashboard request failed: %s", type(exc).__name__)
+                self._json_error(500, "internal_error", "The dashboard request failed.",
+                                 head=(method == "HEAD"))
+            return True
+
         def _auth(self):
             if gateway.authorize(self.headers):
                 return True
@@ -603,6 +805,7 @@ def make_handler(gateway):
             return False
 
         def do_GET(self):
+            if self._dashboard_request("GET"): return
             # /health is intentionally public: it reveals only liveness and is
             # used by the container HEALTHCHECK.  Every other route below,
             # including /v1/models, /cyrrus/status and /cyrrus/last, requires
@@ -624,7 +827,20 @@ def make_handler(gateway):
                 return
             self._json(404, {"error": "not found"})
 
+        def do_HEAD(self):
+            if not self._dashboard_request("HEAD"):
+                self._json_error(404, "not_found", "No such dashboard endpoint.", head=True)
+
+        def do_PUT(self):
+            if not self._dashboard_request("PUT"):
+                self._json_error(404, "not_found", "No such dashboard endpoint.")
+
+        def do_DELETE(self):
+            if not self._dashboard_request("DELETE"):
+                self._json_error(404, "not_found", "No such dashboard endpoint.")
+
         def do_POST(self):
+            if self._dashboard_request("POST"): return
             if not self._auth(): return
             if self.path != "/v1/chat/completions": return self._json(404, {"error": "not found"})
             length = int(self.headers.get("Content-Length", "0"))
@@ -694,12 +910,12 @@ def make_handler(gateway):
     return Handler
 
 
-def create_server(config, projector=None, host=None, port=None, log_prompts=False):
+def create_server(config, projector=None, host=None, port=None, log_prompts=False, config_dir=None):
     options = config["gateway"]
     host = host or options["host"]; port = options["port"] if port is None else port
     env_name = options.get("api_key_env")
     if env_name:
-        secret = os.environ.get(env_name) or load_dotenv().get(env_name)
+        secret = os.environ.get(env_name) or _load_gateway_dotenv(config_dir).get(env_name)
         if not secret or not secret.strip():
             raise ValueError(
                 "gateway.api_key_env %r is unset or empty; refusing to start "
@@ -707,10 +923,16 @@ def create_server(config, projector=None, host=None, port=None, log_prompts=Fals
             )
     elif not _is_loopback(host):
         raise ValueError("Non-loopback gateway binding requires gateway.api_key_env")
-    gateway = Gateway(config, projector=projector, log_prompts=log_prompts)
+    if not isinstance(options.get("ui"), dict):
+        options["ui"] = {}
+    options["ui"].setdefault("enabled", dashboard_static.ui_enabled(options, host))
+    gateway = Gateway(config, projector=projector, log_prompts=log_prompts, config_dir=config_dir)
     while True:
         try:
-            server = _GatewayServer((host, port), make_handler(gateway)); server.gateway = gateway; return server
+            server = _GatewayServer((host, port), make_handler(gateway))
+            server.gateway = gateway
+            gateway.bound_port = server.server_address[1]
+            return server
         except OSError:
             if port == 0:
                 gateway.close()

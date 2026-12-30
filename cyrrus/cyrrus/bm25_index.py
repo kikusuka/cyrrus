@@ -13,7 +13,7 @@ Standard library only, Python 3.9 compatible.
 import heapq
 import math
 import re
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from .bm25 import _expand_keyword_with_aliases, _select_query_terms
 
@@ -45,7 +45,15 @@ class SessionFactIndex:
         self.k1 = k1
         self.b = b
         self.epsilon = epsilon
-        self.facts = list(facts)
+        # Facts may carry a 4th element: last_accessed (epoch seconds). Rows
+        # without one are treated as always fresh (fail-open).
+        self.facts = []
+        self.accessed: List[Optional[float]] = []
+        self.kw_index: Dict[str, int] = {}
+        for pos, f in enumerate(facts):
+            self.facts.append((f[0], f[1], f[2]))
+            self.accessed.append(f[3] if len(f) > 3 else None)
+            self.kw_index[f[0]] = pos
         self.corpus_size = len(self.facts)
 
         # Per-doc term frequencies are transient (built once to populate the
@@ -101,12 +109,18 @@ class SessionFactIndex:
         max_df_fraction: float = 0.5,
         remove_stopwords: bool = True,
         with_terms: bool = False,
+        min_accessed: Optional[float] = None,
     ):
         """Rank facts against user_input.
 
         Returns (ranked, dropped) where ranked is a list of
         (score, keyword, value, tokens) and dropped is a capped list of
-        {"key": kw, "reason": "below threshold"} for facts not included.
+        {"key": kw, "reason": ...} for facts not included.
+
+        ``min_accessed`` is an epoch-seconds cutoff for topic expiry (M3.5):
+        facts whose last_accessed is older are excluded from ranking even
+        when they match, and surfaced with reason "expired" instead of
+        silently disappearing. Facts without a timestamp are never expired.
 
         With ``explain=True`` a third list is returned: ranked candidates in
         score order as (score, keyword, value, tokens, included,
@@ -177,6 +191,18 @@ class SessionFactIndex:
         filtered = [
             (idx, s) for idx, s in enumerate(acc) if s > score_threshold
         ]
+        expired_scored: List[Tuple[int, float]] = []
+        if min_accessed is not None:
+            accessed = self.accessed
+            still_active = []
+            for idx, s in filtered:
+                seen = accessed[idx]
+                if seen is None or seen >= min_accessed:
+                    still_active.append((idx, s))
+                else:
+                    expired_scored.append((idx, s))
+            filtered = still_active
+        expired_idx = {idx for idx, _s in expired_scored}
 
         # Deterministic tie-break: (score desc, keyword asc, doc index asc).
         # The keyword is the stable fact id, so the order is independent of
@@ -209,7 +235,8 @@ class SessionFactIndex:
         for idx, (kw, _v, _t) in enumerate(self.facts):
             if idx in included:
                 continue
-            dropped.append({"key": kw, "reason": "below threshold"})
+            reason = "expired" if idx in expired_idx else "below threshold"
+            dropped.append({"key": kw, "reason": reason})
             if len(dropped) >= _DROP_CAP:
                 break
         if explain:
@@ -222,6 +249,13 @@ class SessionFactIndex:
                     explained.append(
                         (score, kw, val, tok, False, "below_limit")
                     )
+            if expired_scored:
+                for idx, score in expired_scored[:_TRACE_CAP]:
+                    kw, val, tok = self.facts[idx]
+                    explained.append(
+                        (score, kw, val, tok, False, "expired")
+                    )
+                explained.sort(key=lambda e: -e[0])
             if with_terms:
                 return ranked_out, dropped, explained, meta
             return ranked_out, dropped, explained

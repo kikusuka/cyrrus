@@ -115,7 +115,13 @@ async def test_no_embedder_behaviour_unchanged(tmp_path):
 
 @pytest.mark.asyncio
 async def test_hybrid_combines_keyword_and_embedding(tmp_path):
-    """Keyword matches come first, then embedding-only matches, de-duped and capped."""
+    """By default a keyword hit ends the search: no embedding additions.
+
+    The second pass is a fallback, not an additive pass -- as an additive one
+    it re-injected look-alikes that the temporal layer had kept out (see
+    test_memory_embedding_cache.py, and §7 of docs/PROGRESS.md for the
+    measured near_dup_30 distractor rates). Keyword rankings are unaffected.
+    """
     db_path = str(tmp_path / "hybrid_combined.db")
     memory = MemoryVault(
         db_path=db_path,
@@ -132,11 +138,9 @@ async def test_hybrid_combines_keyword_and_embedding(tmp_path):
     await memory.upsert("s1", "xyz_job", "teacher", 2)
     slides = await memory.retrieve("s1", "what is my name", limit=3)
     ids = [s.id for s in slides]
-    # keyword match first
-    assert ids[0] == "mem_user_name", f"keyword match should be first, got {ids}"
-    # embedding-only matches follow
-    assert "mem_xyz_place" in ids
-    assert "mem_xyz_job" in ids
+    assert ids == ["mem_user_name"], (
+        f"a keyword hit must not attract embedding neighbours, got {ids}"
+    )
 
 
 @pytest.mark.asyncio

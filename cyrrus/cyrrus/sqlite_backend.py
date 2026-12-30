@@ -10,8 +10,9 @@ import time
 import logging
 import os
 import sys
+import array
 from collections import OrderedDict
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Iterable
 import asyncio
 import threading
 from .backend import MemoryBackend, validate_session_id, validate_keyword
@@ -19,6 +20,17 @@ from .bm25_index import SessionFactIndex
 
 
 log = logging.getLogger("cyrrus.sqlite_backend")
+
+# float32 vectors: half the bytes of JSON text, and exactly what the models
+# return anyway. The array module keeps this backend dependency-free.
+def _encode_vector(vector) -> bytes:
+    return array.array("f", [float(x) for x in vector]).tobytes()
+
+
+def _decode_vector(blob: bytes) -> List[float]:
+    values = array.array("f")
+    values.frombytes(blob)
+    return values.tolist()
 
 # Safe defaults for the per-session index cache. A long-lived process that
 # touches many sessions would otherwise grow self._indexes without bound.
@@ -60,6 +72,10 @@ def default_db_path() -> str:
     elif sys.platform == "win32":
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
         folder = os.path.join(base, "cyrrus")
+        os.makedirs(folder, exist_ok=True)
+        result = os.path.join(folder, "memory.db")
+    elif sys.platform == "darwin":
+        folder = os.path.join(os.path.expanduser("~/Library/Application Support"), "Cyrrus")
         os.makedirs(folder, exist_ok=True)
         result = os.path.join(folder, "memory.db")
     else:
@@ -414,7 +430,24 @@ class SQLiteBackend(MemoryBackend):
                     # Speeds up touch()/upsert() lookups by (session_id, keyword);
                     # without it each UPDATE scans every row of the session.
                     conn.execute("CREATE INDEX IF NOT EXISTS idx_session_keyword ON facts(session_id, keyword)")
-                    
+
+                    # Optional semantic retrieval caches one vector per fact
+                    # TEXT, not per row: the same text can back many rows, and
+                    # a rewritten value produces a new text (and so a new
+                    # vector) while the superseded one stays valid on disk.
+                    # Kept in its own table so the keyword path and every
+                    # existing schema query are untouched.
+                    conn.execute("""
+                        CREATE TABLE IF NOT EXISTS fact_vectors (
+                            text_hash  TEXT NOT NULL,
+                            model      TEXT NOT NULL,
+                            dim        INTEGER NOT NULL,
+                            vector     BLOB NOT NULL,
+                            created_at REAL,
+                            PRIMARY KEY (text_hash, model)
+                        )
+                    """)
+
                     conn.commit()
                 finally:
                     # Release the connection lock; keep the connection open
@@ -499,6 +532,29 @@ class SQLiteBackend(MemoryBackend):
                 "INSERT INTO facts (session_id, keyword, value, tokens, last_accessed, valid_at) VALUES (?,?,?,?,?,?)",
                 (session_id, keyword, value, tokens, time.time(), now),
             )
+
+            # A correction can arrive under a different key than the fact it
+            # corrects ("likes pizza" then "no longer likes pizza"). Retire the
+            # corrected fact instead of injecting both and contradicting the
+            # user. Supersession, not deletion: history keeps the old row.
+            from .corrections import is_correction, retired_keys
+
+            if is_correction(value):
+                active = conn.execute(
+                    "SELECT keyword, value FROM facts "
+                    "WHERE session_id=? AND invalid_at IS NULL",
+                    (session_id,),
+                ).fetchall()
+                for retired_key in retired_keys(active, keyword, value):
+                    conn.execute(
+                        "UPDATE facts SET invalid_at=? "
+                        "WHERE session_id=? AND keyword=? AND invalid_at IS NULL",
+                        (now, session_id, retired_key),
+                    )
+                    log.info(
+                        "Fact '%s' (session %s) retired by correction under '%s'.",
+                        retired_key, session_id, keyword,
+                    )
             
             if max_facts_per_session is not None:
                 total = conn.execute(
@@ -554,6 +610,84 @@ class SQLiteBackend(MemoryBackend):
 
         return await self._execute_with_retry(_retrieve)
 
+    async def active_facts_for_keys(
+        self, session_id: str, keys: Iterable[str]
+    ) -> List[tuple]:
+        """Active facts for a session restricted to the given keywords.
+
+        Used by the profile channel (M3.3), which needs the stable identity
+        facts every turn without scanning the whole session corpus. Returns
+        ``(keyword, value, tokens)`` rows ordered by keyword for determinism.
+        """
+        validate_session_id(session_id)
+        clean = [k for k in keys if isinstance(k, str) and k.strip()]
+        if not clean:
+            return []
+
+        def _get(conn):
+            placeholders = ",".join("?" * len(clean))
+            return conn.execute(
+                "SELECT keyword, value, tokens FROM facts "
+                "WHERE session_id=? AND invalid_at IS NULL "
+                "AND keyword IN (%s) ORDER BY keyword" % placeholders,
+                (session_id, *clean),
+            ).fetchall()
+
+        return await self._execute_with_retry(_get)
+
+    async def get_cached_vectors(
+        self, model: str, text_hashes: List[str], dim: Optional[int] = None
+    ) -> Dict[str, List[float]]:
+        """Return cached fact vectors by text hash, skipping any other dim.
+
+        Used by MemoryVault's semantic pass so a query embeds only itself
+        instead of the whole active set (measured: 6.8 s per query at 200
+        facts before caching).
+        """
+        if not text_hashes:
+            return {}
+        hashes = list(text_hashes)
+
+        def _get(conn):
+            found: Dict[str, List[float]] = {}
+            # Stay well under SQLite's variable limit for large corpora.
+            for start in range(0, len(hashes), 400):
+                chunk = hashes[start:start + 400]
+                placeholders = ",".join("?" * len(chunk))
+                cursor = conn.execute(
+                    "SELECT text_hash, vector, dim FROM fact_vectors "
+                    "WHERE model=? AND text_hash IN (%s)" % placeholders,
+                    (model, *chunk),
+                )
+                for text_hash, blob, stored_dim in cursor.fetchall():
+                    if dim is not None and stored_dim != dim:
+                        continue
+                    found[text_hash] = _decode_vector(blob)
+            return found
+
+        return await self._execute_with_retry(_get)
+
+    async def put_cached_vectors(
+        self, model: str, items: List[tuple]
+    ) -> None:
+        """Persist (text_hash, vector) pairs. Idempotent per (hash, model)."""
+        if not items:
+            return
+        encoded = [
+            (text_hash, model, len(vector), _encode_vector(vector), time.time())
+            for text_hash, vector in items
+        ]
+
+        def _put(conn):
+            conn.executemany(
+                "INSERT OR REPLACE INTO fact_vectors "
+                "(text_hash, model, dim, vector, created_at) VALUES (?,?,?,?,?)",
+                encoded,
+            )
+            conn.commit()
+
+        await self._execute_with_retry(_put)
+
     def _get_or_build_index(self, conn, session_id: str) -> SessionFactIndex:
         """Return the cached index for a session, rebuilding it when absent or
         stale. Shared by retrieve_ranked() and the background warm-up.
@@ -569,11 +703,11 @@ class SQLiteBackend(MemoryBackend):
                 self._indexes.move_to_end(session_id)
                 return entry["index"]
         rows = conn.execute(
-            "SELECT keyword, value, tokens FROM facts "
+            "SELECT keyword, value, tokens, last_accessed FROM facts "
             "WHERE session_id=? AND invalid_at IS NULL ORDER BY last_accessed DESC",
             (session_id,),
         ).fetchall()
-        index = SessionFactIndex([(r[0], r[1], r[2]) for r in rows])
+        index = SessionFactIndex([(r[0], r[1], r[2], r[3]) for r in rows])
         with self._index_lock:
             self._index_put(session_id, index, current_dv)
         return index
@@ -588,6 +722,7 @@ class SQLiteBackend(MemoryBackend):
         max_df_fraction: float = 0.5,
         remove_stopwords: bool = True,
         with_terms: bool = False,
+        min_last_accessed: Optional[float] = None,
     ):
         """BM25-rank all active facts for a session using a cached
         per-session inverted index.
@@ -599,6 +734,10 @@ class SQLiteBackend(MemoryBackend):
 
         ``explain=True`` adds a bounded, score-ordered candidate list for
         tracing (see :meth:`SessionFactIndex.rank`).
+
+        ``min_last_accessed`` is an epoch-seconds cutoff for topic expiry:
+        matching facts last touched before it are excluded with reason
+        "expired" (see :meth:`SessionFactIndex.rank`).
         """
         validate_session_id(session_id)
 
@@ -612,6 +751,7 @@ class SQLiteBackend(MemoryBackend):
                 max_df_fraction=max_df_fraction,
                 remove_stopwords=remove_stopwords,
                 with_terms=with_terms,
+                min_accessed=min_last_accessed,
             )
 
         return await self._execute_with_retry(_work)
@@ -676,6 +816,20 @@ class SQLiteBackend(MemoryBackend):
             # re-stamped the post-commit data_version onto the cached index,
             # which absorbed a concurrent external supersede without a rebuild
             # and pinned retrieval to the stale value (P0).
+            #
+            # The cached index is NOT rebuilt (own commits do not bump
+            # data_version), so refresh its per-fact access timestamps too —
+            # otherwise topic expiry (M3.5) would judge facts by the times
+            # they had when the index was built, not when they were last
+            # actually injected.
+            with self._index_lock:
+                entry = self._indexes.get(session_id)
+                if entry is not None:
+                    idx = entry["index"]
+                    for kw in keywords:
+                        pos = idx.kw_index.get(kw)
+                        if pos is not None:
+                            idx.accessed[pos] = now
 
         await self._execute_with_retry(_touch)
     
@@ -731,6 +885,63 @@ class SQLiteBackend(MemoryBackend):
         with self._index_lock:
             self._indexes.clear()
             self._index_total_docs = 0
+
+    async def retire_by_text(self, session_id: str, text: str) -> int:
+        """Retire active facts that ``text`` corrects (supersession, not delete)."""
+        from .corrections import retired_keys_for_text
+
+        validate_session_id(session_id)
+
+        def _retire(conn):
+            import datetime
+            now = datetime.datetime.now().isoformat()
+            active = conn.execute(
+                "SELECT keyword, value FROM facts "
+                "WHERE session_id=? AND invalid_at IS NULL",
+                (session_id,),
+            ).fetchall()
+            keys = retired_keys_for_text(active, text)
+            for key in keys:
+                conn.execute(
+                    "UPDATE facts SET invalid_at=? "
+                    "WHERE session_id=? AND keyword=? AND invalid_at IS NULL",
+                    (now, session_id, key),
+                )
+                log.info(
+                    "Fact '%s' (session %s) retired by spoken correction.",
+                    key, session_id,
+                )
+            conn.commit()
+            if keys:
+                self._invalidate_index(session_id)
+            return len(keys)
+
+        return await self._execute_with_retry(_retire)
+
+    async def retire_fact(self, session_id: str, keyword: str) -> bool:
+        """Soft-retire the active fact for (session_id, keyword)."""
+        validate_session_id(session_id)
+        validate_keyword(keyword)
+
+        def _retire(conn):
+            import datetime
+            now = datetime.datetime.now().isoformat()
+            cursor = conn.execute(
+                "UPDATE facts SET invalid_at=? "
+                "WHERE session_id=? AND keyword=? AND invalid_at IS NULL",
+                (now, session_id, keyword),
+            )
+            retired = cursor.rowcount > 0
+            conn.commit()
+            if retired:
+                self._invalidate_index(session_id)
+                log.info(
+                    "Fact '%s' (session %s) retired by consolidation.",
+                    keyword, session_id,
+                )
+            return retired
+
+        return await self._execute_with_retry(_retire)
 
     async def forget_fact(self, session_id: str, key: str) -> bool:
         """Physically delete ALL rows for (session_id, key), including superseded versions."""

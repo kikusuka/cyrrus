@@ -19,6 +19,9 @@ installs with no special flags.
 
 ### Windows (PowerShell)
 
+Use this on Windows **including Git Bash / MSYS / Cygwin** — `install.sh` only
+supports macOS and Linux and will refuse to run under `MINGW64`/`MSYS`/`CYGWIN`.
+
 **`irm | iex` form:**
 
 ```powershell

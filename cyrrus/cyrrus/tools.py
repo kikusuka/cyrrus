@@ -610,7 +610,7 @@ def _get_memory_vault(db_path: Optional[str] = None) -> MemoryVault:
     """Create a MemoryVault with configured retrieval settings."""
     resolved = _resolve_db_path(db_path)
     embedding_model = None
-    embed_min_score = 0.68
+    embed_min_score = 0.6
     try:
         cfg = load_config()
         mem_cfg = cfg.get("memory", {})

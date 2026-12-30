@@ -71,14 +71,14 @@ These numbers come from `devtools/bench` in the source repository (not included 
 ## Known limitations
 
 - **Paraphrases:** default retrieval is lexical (BM25). "Where do I live?" will not find "I moved to Porto" unless words overlap. The optional embedding retriever helps but is experimental and is not included in the numbers above.
-- **Corrections under a different key:** "I no longer like pizza" does not retire an older fact stored under another key.
-- **Topic switches:** old-topic facts can come back when words overlap. There is no topic expiry yet.
+- **Corrections need a cue:** spoken corrections ("I no longer like pizza", "actually it's Porto") retire matching facts across keys, but a correction phrased without a cue can still miss.
+- **Topic expiry is idle-based:** facts not injected for `memory.fact_ttl_days` (default 30) stop being injected but are never deleted — they remain in History and export.
+- **Cold start:** the gateway warms recent-session indexes in the background at startup (`memory.warmup_sessions`, default 8). Sessions outside that window still pay the index build on first use — ~0.3 s median per retrieve at 50,000 facts after warming elsewhere.
 - **Precision:** with many look-alike facts, cyrrus finds the right one but also injects some similar noise.
-- **First request after a restart** builds the search index for that session: 1.9 s at 50,000 facts on the test desktop, and longer for bigger sessions.
 - **Gateway token strength:** `gateway.api_key_env` only checks that the incoming bearer token matches; it does **not** enforce a minimum length, and the gateway speaks plain HTTP. Use a long random token, for example `python -c "import secrets; print(secrets.token_urlsafe(32))"`, and terminate TLS in a reverse proxy for anything non-local.
 - **Windows shutdown:** closing the console window or killing the process does not drain pending turns; use Ctrl+C.
 - **Not yet tested:** macOS, and Windows under file-replacement load.
-- **Generic questions such as 'tell me about myself' inject nothing**, because no stored fact matches the words.
+- **Generic questions** such as 'tell me about myself' now get the profile facts (name, location, role, preferences) that are always considered; facts outside the profile keys still need lexical overlap.
 - **Selective injection can drop a relevant fact that scores below half of the best one.** Inspect `/cyrrus/last` to see what was dropped, or lower `memory.min_relative_score`.
 
 ---
@@ -231,9 +231,11 @@ On the next message, relevant facts are retrieved and injected into the system p
 
 **Without:** keyword overlap matching. Fast, zero dependencies, catches most cases.
 
-When an embedder is active, retrieval is **hybrid**: keyword/alias matches (BM25) come first in ranking order, then embedding-only matches with cosine score >= `embedding_min_score` are added, de-duplicated by fact id and capped at the limit. Keyword matches never need an embedding score. Facts failing both are reported as "below threshold" in the trace.
+When an embedder is active, retrieval is **keyword-first with a semantic fallback**: keyword/alias matches (BM25) come back in ranking order under the same relative-score floor the keyword path uses, and only when keyword found nothing does the embedding pass add up to `embedding_max_additions` (default 1) facts scoring at least `embedding_min_score`. Fact vectors are cached in SQLite, so a query encodes only itself, not the whole fact set. Facts failing both are reported as "below threshold" in the trace; facts that cleared the score but were held back by the cap are reported as "beyond embedding cap".
 
-`embedding_min_score` defaults to 0.68, calibrated for BAAI/bge-small-en-v1.5 on a small measurement. Pass a lower value to admit more facts, or a higher one to be stricter:
+Additive mode (`embedding_fallback_only=False`) restores the older behaviour of always adding embedding matches. It measured worse: on a look-alike corpus the nearest neighbour is a look-alike, so additive injection undid the precision the temporal layer provides (see `docs/PROGRESS.md` §7).
+
+`embedding_min_score` defaults to 0.60, measured with BAAI/bge-small-en-v1.5: 1.000 paraphrase recall with zero added distractors or stale facts on six bench scenarios. Pass a lower value to admit more facts, or a higher one to be stricter:
 
 ```python
 memory = MemoryVault(embedder=my_model, embedding_min_score=0.5)
@@ -404,19 +406,106 @@ memory = MemoryVault(embedding_model="BAAI/bge-small-en-v1.5")
 bot = Projector(config, llm_call=my_llm, memory=memory)
 ```
 
-Keyword matches stay first; embedding-only facts are added when cosine
-similarity is at least `embedding_min_score`, de-duplicated and capped at the
-fact limit. If the model cannot load or an embedding call fails, retrieval logs
-one warning and falls back to keywords. **The text of your stored facts is sent
-to the embeddings endpoint you configure. Use a local endpoint such as Ollama
-for private data.** Verified with a deterministic fake
-embedder: a query sharing no words with the stored fact ("which municipality am
-I based in") injected "I live in Porto" through the embedding path only.
+Keyword matches stay first; embedding facts are only added when keyword found
+nothing, at most `embedding_max_additions` of them, when cosine similarity is at
+least `embedding_min_score`. If the model cannot load or an embedding call
+fails, retrieval logs one warning and falls back to keywords. **The text of your
+stored facts is sent to the embeddings endpoint you configure. Use a local
+endpoint such as Ollama for private data.**
 
-This path is opt-in, experimental, not used for the published quality/latency
-numbers, and the recommended model is English. The first use downloads model
-weights. `memory.embedding_min_score` is 0.7 in the shipped config defaults;
-direct `MemoryVault`/`Projector` construction defaults to 0.68.
+Measured with a real model, not a stub: `devtools/bench/embedding_probe.py`
+reports paraphrase recall, distractor rate, stale leaks and per-query cost on
+the same scenarios as the main benchmark. Results and the reasoning behind the
+defaults are in `docs/PROGRESS.md` §7 (M3.2).
+
+This path is opt-in and the recommended model is English. The first use
+downloads model weights. Cost is the reason it is not the default: even with
+cached vectors, each semantic query pays one model call (~0.1 s on the
+measurement host) against ~2 ms for keyword-only retrieval.
+
+`memory.embedding_min_score` defaults to 0.60 everywhere — config file,
+gateway, `Projector`, and direct `MemoryVault` construction — the only
+threshold with measured paraphrase recall 1.000 at intact precision.
+
+## Profile memory
+
+Generic questions ("tell me about myself", "what do you know about me?") share
+no words with stored fact keys, so relevance retrieval finds nothing. A small
+set of stable identity facts — the **profile** — is therefore injected every
+turn, within a fixed budget, regardless of the query:
+
+```json
+{
+  "memory": {
+    "profile_keys": ["user_name", "user_location", "user_job", "user_workplace", "user_preference"],
+    "profile_max_facts": 10,
+    "profile_max_tokens": 100
+  }
+}
+```
+
+`profile_keys: null` (the default) uses the built-in set above; `[]` disables
+the channel. The key list is also editable in the dashboard under Settings →
+Memory → Profile keys (comma-separated; empty restores defaults, `off` disables).
+Profile facts are ordinary facts — you can edit or delete them in
+the dashboard like any other — and each injection is traced with the reason
+`profile`, rendered in the prompt as `About the user (profile): …`.
+
+Measured: on the benchmark's new `generic_profile` scenario, recall went from
+0.000 (nothing injected) to 1.000 with zero distractors, while all nine
+pre-existing scenarios stayed byte-identical. Numbers in `docs/PROGRESS.md` §7
+(M3.3). The honest cost: every turn now spends a few tokens on identity facts
+even when the question is unrelated.
+
+---
+
+## Library API (no gateway needed)
+
+Cyrrus is also a library. `Cyrrus` (sync) and `AsyncCyrrus` (async) expose the
+same stable surface — `remember`, `recall`, `context_for(messages)`,
+`forget`, `history`, `facts`, `sessions` — versioned as
+`LIBRARY_API_VERSION = "1"`:
+
+```python
+from cyrrus import Cyrrus
+
+mem = Cyrrus()                        # local SQLite store, session "default"
+mem.remember("user_name", "Ada Lovelace")
+ctx = mem.context_for(messages)       # per-turn: ranked facts + trace
+system_prompt += "\n" + ctx["text"]   # "" when nothing matched
+```
+
+`context_for` runs the same retrieval path as the gateway (BM25 + profile +
+topic expiry) and returns `{text, facts, tokens, trace}` — ready prompt text
+plus the per-fact candidate decisions. `compact_messages(messages,
+keep_recent, max_tokens)` is the deterministic history-compaction helper.
+See `examples/demo_library.py`.
+
+---
+
+## Document knowledge (local RAG)
+
+Point cyrrus at folders of notes, markdown, or text files and it retrieves
+document excerpts alongside your facts — same BM25 pipeline, its own token
+slice (`knowledge.max_tokens`, default 500), so documents can't crowd out
+personal memory:
+
+```python
+from cyrrus.knowledge import KnowledgeBase
+from cyrrus.projector import Projector
+
+kb = KnowledgeBase()                  # same SQLite file as memory
+kb.ingest("~/notes")                  # files or folders; PDF needs pypdf
+
+bot = Projector(config, llm_call=llm, memory_db_path=..., knowledge=kb)
+```
+
+Excerpts are injected inside an explicit *untrusted reference data* block,
+cited in the trace (`knowledge_citations`), never fed to the fact
+extractor, and stay local unless a prompt sends them to your model — the
+same trust level as facts. The dashboard has a **Knowledge** page to ingest,
+list, remove and search sources. Measured on a labelled 10-question set:
+answer accuracy **0.900 with docs vs 0.100 without** (`devtools/bench/doc_qa.py`).
 
 ---
 
@@ -619,9 +708,22 @@ to a non-loopback host requires `gateway.api_key_env`.
 
 ---
 
+## Docs
+
+- `docs/STABILITY.md` — versioned surfaces and the deprecation policy
+- `docs/THREAT_MODEL.md` — assets, trust boundaries, controls, accepted risks
+- `docs/COMPATIBILITY.md` — tested OpenAI-compatible apps + setup notes
+- `docs/CODE_SIGNING.md` — signing options research
+- `docs/DASHBOARD_API.md` — dashboard HTTP API reference
+- `docs/INSTALL.md` — install, checksums, Docker, uninstall
+- `docs/A11Y_AUDIT.md` — dashboard accessibility audit
+- `docs/PROGRESS.md` — milestone log with measured evidence
+
 ## License
 
 AGPLv3. If you run cyrrus as part of a network service, you must make your modifications available. See LICENSE.
+
+Contributions welcome — see [CONTRIBUTING.md](../../CONTRIBUTING.md) (CLA required, [docs/CLA.md](../../docs/CLA.md)).
 
 ---
 

@@ -550,6 +550,23 @@ def cmd_serve(args) -> None:
     serve(config, host=args.host, port=args.port, log_prompts=args.log_prompts)
 
 
+def cmd_app(args) -> None:
+    """Run the Cyrrus desktop app shell (gateway + dashboard + tray/foreground)."""
+    from .app import run_app
+
+    config = load_config(project_dir=Path(args.config) if args.config else None)
+    rc = run_app(
+        config=config,
+        host=args.host,
+        port=args.port,
+        no_browser=args.no_browser,
+        smoke=args.smoke,
+        config_dir=Path(args.config) if args.config else None,
+    )
+    if rc != 0:
+        raise SystemExit(rc)
+
+
 def cmd_home(args) -> None:
     """Show the compact home menu.
 
@@ -808,6 +825,12 @@ def build_parser() -> argparse.ArgumentParser:
     serve_cmd.add_argument("--port", type=int, help="listen port (default from config)")
     serve_cmd.add_argument("--log-prompts", action="store_true", help="include context text in /cyrrus/last")
 
+    app_cmd = commands.add_parser("app", parents=[json_parent], help="run the Cyrrus desktop app shell")
+    app_cmd.add_argument("--host", help="listen host (default from config)")
+    app_cmd.add_argument("--port", type=int, help="listen port (default from config)")
+    app_cmd.add_argument("--no-browser", action="store_true", help="do not open the dashboard in a browser")
+    app_cmd.add_argument("--smoke", action="store_true", help=argparse.SUPPRESS)
+
     # setup command
     setup_cmd = commands.add_parser("setup", parents=[json_parent], help="run the guided onboarding wizard")
     setup_cmd.add_argument("--port", type=int, default=8787, help="gateway port for snippets")
@@ -910,6 +933,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         cmd_logo(args)
     elif args.command == "serve":
         cmd_serve(args)
+    elif args.command == "app":
+        cmd_app(args)
     elif args.command == "setup":
         cmd_setup(args)
     elif args.command == "home":

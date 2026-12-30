@@ -190,6 +190,40 @@ class MemoryBackend(ABC):
         """
         pass
 
+    async def retire_by_text(self, session_id: str, text: str) -> int:
+        """
+        Retire active facts that a raw user statement corrects.
+
+        Called with the user's turn text (e.g. "I no longer like pizza") so a
+        correction retires matching facts even when the extractor produced no
+        new fact to upsert.  Retirement is a supersession: rows keep their
+        history and gain ``invalid_at`` — never a silent delete.
+
+        Args:
+            session_id: The session identifier
+            text: The raw user statement
+
+        Returns:
+            Number of facts retired.
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not implement retire_by_text()"
+        )
+
+    async def retire_fact(self, session_id: str, keyword: str) -> bool:
+        """
+        Soft-retire the active fact for (session_id, keyword): set
+        ``invalid_at`` so the row keeps its history — supersession
+        semantics, never a silent delete.
+
+        Used by consolidation DELETE decisions (M3.4).
+
+        Returns True if an active row was retired.
+        """
+        raise NotImplementedError(
+            f"{self.__class__.__name__} does not implement retire_fact()"
+        )
+
     async def forget_fact(self, session_id: str, key: str) -> bool:
         """
         Physically delete ALL rows for (session_id, key), including
