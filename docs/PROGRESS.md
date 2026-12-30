@@ -960,6 +960,24 @@ profile keys that also ranked (still bounded by the token budget).
 measurement, M2.2 live check, M3.4 correction retirement, M3.2 probe and retrieval fixes) live on
 the branch and need a PR to land.
 
+### Fresh-venv matrix (2026-12-30)
+
+The outstanding quality-gate cell, run locally with `uv` in four clean
+virtualenvs (`cyrrus[dev]` editable install, fresh resolve — pytest 9.2.0 on
+3.13, 8.4.2 on 3.9):
+
+| env | result |
+|---|---|
+| Python 3.13, no numpy | 908 passed, 6 skipped, 2 failed (470s) |
+| Python 3.9, no numpy | 908 passed, 6 skipped, 2 failed (494s) |
+| Python 3.13 + numpy | 922 passed, 4 skipped, 2 failed (476s) |
+| Python 3.9 + numpy | 922 passed, 4 skipped, 2 failed (789s) |
+
+The only failures everywhere are the 2 known `test_installer_binary_mode`
+MINGW64 cases (environmental, reproduced on baseline). Numpy adds 14 tests
+and 2 fewer skips, as expected. This closes the "fresh environments" gate
+for the local matrix; CI covers the same cells on Linux/macOS/Windows.
+
 ### Suite status (2026-12-29, `phase2/integration` HEAD)
 
 Python 3.13.15 full suite: **922 passed, 3 skipped, 3 failed in 689s**.
