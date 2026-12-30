@@ -795,6 +795,36 @@ Per-scenario read of the same rows (accuracy per scenario, cyrrus vs field):
 - `recent_n`/`full_dump` "win" paraphrase and topic_expiry only by dumping everything —
   they pay 2561 injected tokens for it and still leak stale facts elsewhere.
 
+**Third model run (2026-12-30): `llama3.2:3b` via Ollama** — a different model family, to
+check the qwen result wasn't a quirk. 88 graded answers, 1,118 s. Raw rows:
+`cyrrus/devtools/bench/answers_llama32_3b.json`.
+
+| system | correct | stale | refused | errors | prompt tokens | injected tokens | median ms |
+|---|---|---|---|---|---|---|---|
+| full_dump | **0.500** | 0 | 7 | 2 | 239.8 | 2,561.0 | 10,333 |
+| **cyrrus** | 0.444 | 0 | 9 | 0 | **84.5** | **4.9** | **3,116** |
+| bm25_all | 0.389 | 0 | 10 | 0 | 92.6 | 11.2 | 3,894 |
+| recent_n | 0.333 | 0 | 12 | 0 | 125.6 | 31.2 | 3,663 |
+| no_memory | 0.000 | 0 | 18 | 0 | 78.6 | 0.0 | 3,309 |
+
+Honest read: `full_dump` edges cyrrus by 0.056 — **one question** at n=17, i.e. noise —
+while costing 2.8× the prompt tokens, 522× the injected tokens and 3.3× the latency.
+Cyrrus still beats `bm25_all` and `recent_n`, posts zero stale and zero errors, and is the
+only strategy that is simultaneously top-tier on accuracy *and* cheapest on every cost
+axis. Per-scenario: cyrrus goes 1.00 on `buried_*`, `multi_user`, `preference_recall`,
+`topic_switch`, `updated_fact`; its losses are again model refusals after successful
+injection (`topic_expiry`, `near_dup_30`, corrections — all-0 for every strategy) plus the
+known lexical `paraphrase_no_overlap` gap. `generic_profile` actually scored 0.50 here —
+the profile channel works when the model cooperates.
+
+**Cross-model verdict:** on two different 3B families cyrrus is never worse than the
+strongest *selective* baseline (`bm25_all`), always the most token- and latency-efficient,
+and never leaks stale facts. Whether it beats `full_dump` on accuracy is model-dependent
+(+11pp on qwen, −6pp≈noise on llama) — the defensible claim is "equal-or-better answers at
+a fraction of the context cost", which is what a context layer is for. A 7B run was
+attempted but this host has 8 GB RAM — not enough headroom; recorded as a hardware limit.
+Per-scenario analysis helper: `devtools/bench/analyze_answers.py`.
+
 ### M3.3 profile memory (2026-12-08, `a00f7fc`)
 
 Generic questions shared no tokens with fact keys, so BM25 injected nothing —

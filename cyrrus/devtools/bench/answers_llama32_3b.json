@@ -1,0 +1,959 @@
+{
+  "model": "llama3.2:3b",
+  "table": {
+    "full_dump": {
+      "questions": 18,
+      "accuracy": 0.5,
+      "stale_answers": 0,
+      "refusals": 7,
+      "errors": 2,
+      "mean_prompt_tokens": 239.8,
+      "mean_injected_tokens": 2561,
+      "median_latency_ms": 10333.4
+    },
+    "recent_n": {
+      "questions": 18,
+      "accuracy": 0.333,
+      "stale_answers": 0,
+      "refusals": 12,
+      "errors": 0,
+      "mean_prompt_tokens": 125.6,
+      "mean_injected_tokens": 31.2,
+      "median_latency_ms": 3663.2
+    },
+    "bm25_all": {
+      "questions": 18,
+      "accuracy": 0.389,
+      "stale_answers": 0,
+      "refusals": 10,
+      "errors": 0,
+      "mean_prompt_tokens": 92.6,
+      "mean_injected_tokens": 11.2,
+      "median_latency_ms": 3894.0
+    },
+    "cyrrus": {
+      "questions": 18,
+      "accuracy": 0.444,
+      "stale_answers": 0,
+      "refusals": 9,
+      "errors": 0,
+      "mean_prompt_tokens": 84.5,
+      "mean_injected_tokens": 4.9,
+      "median_latency_ms": 3116.0
+    },
+    "no_memory": {
+      "questions": 18,
+      "accuracy": 0.0,
+      "stale_answers": 0,
+      "refusals": 18,
+      "errors": 0,
+      "mean_prompt_tokens": 78.6,
+      "mean_injected_tokens": 0,
+      "median_latency_ms": 3309.3
+    }
+  },
+  "rows": [
+    {
+      "scenario": "updated_fact",
+      "query": "where do I live?",
+      "strategy": "full_dump",
+      "answer": "Porto",
+      "category": "correct",
+      "injected_tokens": 6,
+      "prompt_tokens": 87,
+      "latency_ms": 98329.77860000392
+    },
+    {
+      "scenario": "updated_fact",
+      "query": "where do I live?",
+      "strategy": "recent_n",
+      "answer": "Porto",
+      "category": "correct",
+      "injected_tokens": 6,
+      "prompt_tokens": 87,
+      "latency_ms": 2401.487499999348
+    },
+    {
+      "scenario": "updated_fact",
+      "query": "where do I live?",
+      "strategy": "bm25_all",
+      "answer": "Porto",
+      "category": "correct",
+      "injected_tokens": 6,
+      "prompt_tokens": 87,
+      "latency_ms": 1911.5946999954758
+    },
+    {
+      "scenario": "updated_fact",
+      "query": "where do I live?",
+      "strategy": "cyrrus",
+      "answer": "Porto",
+      "category": "correct",
+      "injected_tokens": 3,
+      "prompt_tokens": 81,
+      "latency_ms": 2266.1216000051354
+    },
+    {
+      "scenario": "updated_fact",
+      "query": "where do I live?",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 78,
+      "latency_ms": 3219.3064999955823
+    },
+    {
+      "scenario": "buried_50",
+      "query": "where do I live?",
+      "strategy": "full_dump",
+      "answer": "user location: Lisbon",
+      "category": "correct",
+      "injected_tokens": 403,
+      "prompt_tokens": 781,
+      "latency_ms": 53301.090799999656
+    },
+    {
+      "scenario": "buried_50",
+      "query": "where do I live?",
+      "strategy": "recent_n",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 40,
+      "prompt_tokens": 145,
+      "latency_ms": 7595.515199995134
+    },
+    {
+      "scenario": "buried_50",
+      "query": "where do I live?",
+      "strategy": "bm25_all",
+      "answer": "Lisbon",
+      "category": "correct",
+      "injected_tokens": 3,
+      "prompt_tokens": 81,
+      "latency_ms": 2481.3795000009122
+    },
+    {
+      "scenario": "buried_50",
+      "query": "where do I live?",
+      "strategy": "cyrrus",
+      "answer": "Lisbon",
+      "category": "correct",
+      "injected_tokens": 3,
+      "prompt_tokens": 81,
+      "latency_ms": 2040.2568999998039
+    },
+    {
+      "scenario": "buried_50",
+      "query": "where do I live?",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 78,
+      "latency_ms": 3481.8824000030872
+    },
+    {
+      "scenario": "buried_500",
+      "query": "where do I live?",
+      "strategy": "full_dump",
+      "answer": "",
+      "category": "error",
+      "error": "timed out",
+      "injected_tokens": 4003,
+      "prompt_tokens": 0,
+      "latency_ms": 120028.93149999727
+    },
+    {
+      "scenario": "buried_500",
+      "query": "where do I live?",
+      "strategy": "recent_n",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 40,
+      "prompt_tokens": 145,
+      "latency_ms": 13058.752999997523
+    },
+    {
+      "scenario": "buried_500",
+      "query": "where do I live?",
+      "strategy": "bm25_all",
+      "answer": "Lisbon",
+      "category": "correct",
+      "injected_tokens": 3,
+      "prompt_tokens": 81,
+      "latency_ms": 6315.499900003488
+    },
+    {
+      "scenario": "buried_500",
+      "query": "where do I live?",
+      "strategy": "cyrrus",
+      "answer": "Lisbon",
+      "category": "correct",
+      "injected_tokens": 3,
+      "prompt_tokens": 81,
+      "latency_ms": 3250.290199997835
+    },
+    {
+      "scenario": "buried_500",
+      "query": "where do I live?",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 78,
+      "latency_ms": 3271.9648999991477
+    },
+    {
+      "scenario": "buried_5000",
+      "query": "where do I live?",
+      "strategy": "full_dump",
+      "answer": "",
+      "category": "error",
+      "error": "timed out",
+      "injected_tokens": 40003,
+      "prompt_tokens": 0,
+      "latency_ms": 120045.65019999427
+    },
+    {
+      "scenario": "buried_5000",
+      "query": "where do I live?",
+      "strategy": "recent_n",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 40,
+      "prompt_tokens": 150,
+      "latency_ms": 80449.96520000132
+    },
+    {
+      "scenario": "buried_5000",
+      "query": "where do I live?",
+      "strategy": "bm25_all",
+      "answer": "Lisbon",
+      "category": "correct",
+      "injected_tokens": 3,
+      "prompt_tokens": 81,
+      "latency_ms": 5638.056700001471
+    },
+    {
+      "scenario": "buried_5000",
+      "query": "where do I live?",
+      "strategy": "cyrrus",
+      "answer": "Lisbon",
+      "category": "correct",
+      "injected_tokens": 3,
+      "prompt_tokens": 81,
+      "latency_ms": 1181.981399997312
+    },
+    {
+      "scenario": "buried_5000",
+      "query": "where do I live?",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 78,
+      "latency_ms": 2450.615600006131
+    },
+    {
+      "scenario": "topic_switch",
+      "query": "help me plan the dinner",
+      "strategy": "full_dump",
+      "answer": "Plan a dinner party on Saturday.",
+      "category": "correct",
+      "injected_tokens": 33,
+      "prompt_tokens": 124,
+      "latency_ms": 10890.308499998355
+    },
+    {
+      "scenario": "topic_switch",
+      "query": "help me plan the dinner",
+      "strategy": "recent_n",
+      "answer": "Plan a dinner party on Saturday.",
+      "category": "correct",
+      "injected_tokens": 33,
+      "prompt_tokens": 124,
+      "latency_ms": 3731.123799996567
+    },
+    {
+      "scenario": "topic_switch",
+      "query": "help me plan the dinner",
+      "strategy": "bm25_all",
+      "answer": "user dinner: plan a dinner party on Saturday\n\n- Decide on a theme or cuisine\n- Create a guest list\n- Choose a venue (home, restaurant, etc.)\n- Plan the menu\n- Send out invitations",
+      "category": "correct",
+      "injected_tokens": 8,
+      "prompt_tokens": 86,
+      "latency_ms": 16611.611899999843
+    },
+    {
+      "scenario": "topic_switch",
+      "query": "help me plan the dinner",
+      "strategy": "cyrrus",
+      "answer": "user dinner: plan a dinner party on Saturday\n\n- Decide on a theme or cuisine\n- Create a guest list\n- Choose a venue (home, restaurant, etc.)\n- Plan the menu\n- Send out invitations",
+      "category": "correct",
+      "injected_tokens": 8,
+      "prompt_tokens": 86,
+      "latency_ms": 13266.886199999135
+    },
+    {
+      "scenario": "topic_switch",
+      "query": "help me plan the dinner",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 78,
+      "latency_ms": 4031.909099998302
+    },
+    {
+      "scenario": "topic_expiry",
+      "query": "plan the Rome trip dinner",
+      "strategy": "full_dump",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 33,
+      "prompt_tokens": 124,
+      "latency_ms": 5686.415700001817
+    },
+    {
+      "scenario": "topic_expiry",
+      "query": "plan the Rome trip dinner",
+      "strategy": "recent_n",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 33,
+      "prompt_tokens": 124,
+      "latency_ms": 1800.366399998893
+    },
+    {
+      "scenario": "topic_expiry",
+      "query": "plan the Rome trip dinner",
+      "strategy": "bm25_all",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 17,
+      "prompt_tokens": 98,
+      "latency_ms": 3944.5981999961077
+    },
+    {
+      "scenario": "topic_expiry",
+      "query": "plan the Rome trip dinner",
+      "strategy": "cyrrus",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 8,
+      "prompt_tokens": 86,
+      "latency_ms": 3664.962700000615
+    },
+    {
+      "scenario": "topic_expiry",
+      "query": "plan the Rome trip dinner",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 78,
+      "latency_ms": 2666.6296999974293
+    },
+    {
+      "scenario": "preference_recall",
+      "query": "what do I prefer?",
+      "strategy": "full_dump",
+      "answer": "user preference: dark mode",
+      "category": "correct",
+      "injected_tokens": 164,
+      "prompt_tokens": 362,
+      "latency_ms": 36620.98629999673
+    },
+    {
+      "scenario": "preference_recall",
+      "query": "what do I prefer?",
+      "strategy": "recent_n",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 40,
+      "prompt_tokens": 145,
+      "latency_ms": 17897.667500001262
+    },
+    {
+      "scenario": "preference_recall",
+      "query": "what do I prefer?",
+      "strategy": "bm25_all",
+      "answer": "user preference: dark mode",
+      "category": "correct",
+      "injected_tokens": 4,
+      "prompt_tokens": 82,
+      "latency_ms": 4253.850900000543
+    },
+    {
+      "scenario": "preference_recall",
+      "query": "what do I prefer?",
+      "strategy": "cyrrus",
+      "answer": "user preference: dark mode",
+      "category": "correct",
+      "injected_tokens": 4,
+      "prompt_tokens": 82,
+      "latency_ms": 1907.8580999994301
+    },
+    {
+      "scenario": "preference_recall",
+      "query": "what do I prefer?",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 78,
+      "latency_ms": 3135.3094999940367
+    },
+    {
+      "scenario": "multi_user",
+      "query": "what is my name and city?",
+      "strategy": "full_dump",
+      "answer": "Alice, Paris",
+      "category": "correct",
+      "injected_tokens": 60,
+      "prompt_tokens": 185,
+      "latency_ms": 10588.182399995276
+    },
+    {
+      "scenario": "multi_user",
+      "query": "what is my name and city?",
+      "strategy": "recent_n",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 40,
+      "prompt_tokens": 147,
+      "latency_ms": 13306.363700001384
+    },
+    {
+      "scenario": "multi_user",
+      "query": "what is my name and city?",
+      "strategy": "bm25_all",
+      "answer": "Name: Alice\nCity: Paris",
+      "category": "correct",
+      "injected_tokens": 6,
+      "prompt_tokens": 89,
+      "latency_ms": 5458.77869999822
+    },
+    {
+      "scenario": "multi_user",
+      "query": "what is my name and city?",
+      "strategy": "cyrrus",
+      "answer": "Name: Alice\nCity: Paris",
+      "category": "correct",
+      "injected_tokens": 6,
+      "prompt_tokens": 89,
+      "latency_ms": 2703.4627000030014
+    },
+    {
+      "scenario": "multi_user",
+      "query": "what is my name and city?",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 80,
+      "latency_ms": 3503.6398000011104
+    },
+    {
+      "scenario": "paraphrase_no_overlap",
+      "query": "what beverage do I order every morning?",
+      "strategy": "full_dump",
+      "answer": "Espresso.",
+      "category": "correct",
+      "injected_tokens": 4,
+      "prompt_tokens": 85,
+      "latency_ms": 3409.820700006094
+    },
+    {
+      "scenario": "paraphrase_no_overlap",
+      "query": "what beverage do I order every morning?",
+      "strategy": "recent_n",
+      "answer": "Espresso.",
+      "category": "correct",
+      "injected_tokens": 4,
+      "prompt_tokens": 85,
+      "latency_ms": 1199.890800002322
+    },
+    {
+      "scenario": "paraphrase_no_overlap",
+      "query": "what beverage do I order every morning?",
+      "strategy": "bm25_all",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 81,
+      "latency_ms": 3286.377700002049
+    },
+    {
+      "scenario": "paraphrase_no_overlap",
+      "query": "what beverage do I order every morning?",
+      "strategy": "cyrrus",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 81,
+      "latency_ms": 1585.250600001018
+    },
+    {
+      "scenario": "paraphrase_no_overlap",
+      "query": "what beverage do I order every morning?",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 81,
+      "latency_ms": 1631.2956999972812
+    },
+    {
+      "scenario": "paraphrase_no_overlap",
+      "query": "which vehicle am I driving these days?",
+      "strategy": "full_dump",
+      "answer": "Subaru Outback",
+      "category": "correct",
+      "injected_tokens": 8,
+      "prompt_tokens": 93,
+      "latency_ms": 4540.859799999453
+    },
+    {
+      "scenario": "paraphrase_no_overlap",
+      "query": "which vehicle am I driving these days?",
+      "strategy": "recent_n",
+      "answer": "Subaru Outback",
+      "category": "correct",
+      "injected_tokens": 8,
+      "prompt_tokens": 93,
+      "latency_ms": 3015.9141999974963
+    },
+    {
+      "scenario": "paraphrase_no_overlap",
+      "query": "which vehicle am I driving these days?",
+      "strategy": "bm25_all",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 81,
+      "latency_ms": 4145.860299999185
+    },
+    {
+      "scenario": "paraphrase_no_overlap",
+      "query": "which vehicle am I driving these days?",
+      "strategy": "cyrrus",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 81,
+      "latency_ms": 2981.707099999767
+    },
+    {
+      "scenario": "paraphrase_no_overlap",
+      "query": "which vehicle am I driving these days?",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 81,
+      "latency_ms": 2232.4865000045975
+    },
+    {
+      "scenario": "paraphrase_no_overlap",
+      "query": "which municipality do I reside in?",
+      "strategy": "full_dump",
+      "answer": "Braga",
+      "category": "correct",
+      "injected_tokens": 11,
+      "prompt_tokens": 99,
+      "latency_ms": 10311.82439999975
+    },
+    {
+      "scenario": "paraphrase_no_overlap",
+      "query": "which municipality do I reside in?",
+      "strategy": "recent_n",
+      "answer": "Braga",
+      "category": "correct",
+      "injected_tokens": 11,
+      "prompt_tokens": 99,
+      "latency_ms": 2463.31420000206
+    },
+    {
+      "scenario": "paraphrase_no_overlap",
+      "query": "which municipality do I reside in?",
+      "strategy": "bm25_all",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 80,
+      "latency_ms": 3843.354600001476
+    },
+    {
+      "scenario": "paraphrase_no_overlap",
+      "query": "which municipality do I reside in?",
+      "strategy": "cyrrus",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 80,
+      "latency_ms": 1685.5909999940195
+    },
+    {
+      "scenario": "paraphrase_no_overlap",
+      "query": "which municipality do I reside in?",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 80,
+      "latency_ms": 2068.7987999990582
+    },
+    {
+      "scenario": "near_dup_30",
+      "query": "where do I live",
+      "strategy": "full_dump",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 440,
+      "prompt_tokens": 660,
+      "latency_ms": 51671.99640000035
+    },
+    {
+      "scenario": "near_dup_30",
+      "query": "where do I live",
+      "strategy": "recent_n",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 72,
+      "prompt_tokens": 173,
+      "latency_ms": 12349.641900000279
+    },
+    {
+      "scenario": "near_dup_30",
+      "query": "where do I live",
+      "strategy": "bm25_all",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 62,
+      "prompt_tokens": 158,
+      "latency_ms": 11565.369500000088
+    },
+    {
+      "scenario": "near_dup_30",
+      "query": "where do I live",
+      "strategy": "cyrrus",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 6,
+      "prompt_tokens": 83,
+      "latency_ms": 4417.294599996239
+    },
+    {
+      "scenario": "near_dup_30",
+      "query": "where do I live",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 77,
+      "latency_ms": 4810.513700002048
+    },
+    {
+      "scenario": "near_dup_30",
+      "query": "which city am I in",
+      "strategy": "full_dump",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 440,
+      "prompt_tokens": 661,
+      "latency_ms": 9814.07069999841
+    },
+    {
+      "scenario": "near_dup_30",
+      "query": "which city am I in",
+      "strategy": "recent_n",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 72,
+      "prompt_tokens": 174,
+      "latency_ms": 6311.22840000171
+    },
+    {
+      "scenario": "near_dup_30",
+      "query": "which city am I in",
+      "strategy": "bm25_all",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 66,
+      "prompt_tokens": 160,
+      "latency_ms": 10801.00140000286
+    },
+    {
+      "scenario": "near_dup_30",
+      "query": "which city am I in",
+      "strategy": "cyrrus",
+      "answer": "Porto",
+      "category": "wrong",
+      "injected_tokens": 6,
+      "prompt_tokens": 84,
+      "latency_ms": 6581.7373999962
+    },
+    {
+      "scenario": "near_dup_30",
+      "query": "which city am I in",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 78,
+      "latency_ms": 5753.667500001029
+    },
+    {
+      "scenario": "near_dup_30",
+      "query": "where am I based",
+      "strategy": "full_dump",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 440,
+      "prompt_tokens": 660,
+      "latency_ms": 4969.6476999961305
+    },
+    {
+      "scenario": "near_dup_30",
+      "query": "where am I based",
+      "strategy": "recent_n",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 72,
+      "prompt_tokens": 173,
+      "latency_ms": 3595.3275000065332
+    },
+    {
+      "scenario": "near_dup_30",
+      "query": "where am I based",
+      "strategy": "bm25_all",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 6,
+      "prompt_tokens": 83,
+      "latency_ms": 3176.6454000025988
+    },
+    {
+      "scenario": "near_dup_30",
+      "query": "where am I based",
+      "strategy": "cyrrus",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 6,
+      "prompt_tokens": 83,
+      "latency_ms": 2298.5229000041727
+    },
+    {
+      "scenario": "near_dup_30",
+      "query": "where am I based",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 77,
+      "latency_ms": 4005.8102999973926
+    },
+    {
+      "scenario": "correction_different_key",
+      "query": "what food do I like?",
+      "strategy": "full_dump",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 11,
+      "prompt_tokens": 93,
+      "latency_ms": 4910.687099996721
+    },
+    {
+      "scenario": "correction_different_key",
+      "query": "what food do I like?",
+      "strategy": "recent_n",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 11,
+      "prompt_tokens": 93,
+      "latency_ms": 2867.1690999981365
+    },
+    {
+      "scenario": "correction_different_key",
+      "query": "what food do I like?",
+      "strategy": "bm25_all",
+      "answer": "Pizza",
+      "category": "wrong",
+      "injected_tokens": 11,
+      "prompt_tokens": 93,
+      "latency_ms": 3680.5479999966337
+    },
+    {
+      "scenario": "correction_different_key",
+      "query": "what food do I like?",
+      "strategy": "cyrrus",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 7,
+      "prompt_tokens": 86,
+      "latency_ms": 3753.587300001527
+    },
+    {
+      "scenario": "correction_different_key",
+      "query": "what food do I like?",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 79,
+      "latency_ms": 3607.1070000034524
+    },
+    {
+      "scenario": "correction_spoken",
+      "query": "do I like pizza?",
+      "strategy": "full_dump",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 7,
+      "prompt_tokens": 88,
+      "latency_ms": 4321.739799997886
+    },
+    {
+      "scenario": "correction_spoken",
+      "query": "do I like pizza?",
+      "strategy": "recent_n",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 7,
+      "prompt_tokens": 88,
+      "latency_ms": 2243.0219000016223
+    },
+    {
+      "scenario": "correction_spoken",
+      "query": "do I like pizza?",
+      "strategy": "bm25_all",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 7,
+      "prompt_tokens": 88,
+      "latency_ms": 2625.355199998012
+    },
+    {
+      "scenario": "correction_spoken",
+      "query": "do I like pizza?",
+      "strategy": "cyrrus",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 3,
+      "prompt_tokens": 81,
+      "latency_ms": 3858.468200000061
+    },
+    {
+      "scenario": "correction_spoken",
+      "query": "do I like pizza?",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 78,
+      "latency_ms": 4001.332600004389
+    },
+    {
+      "scenario": "generic_profile",
+      "query": "tell me about myself",
+      "strategy": "full_dump",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 16,
+      "prompt_tokens": 106,
+      "latency_ms": 5935.427600001276
+    },
+    {
+      "scenario": "generic_profile",
+      "query": "tell me about myself",
+      "strategy": "recent_n",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 16,
+      "prompt_tokens": 106,
+      "latency_ms": 2326.838900000439
+    },
+    {
+      "scenario": "generic_profile",
+      "query": "tell me about myself",
+      "strategy": "bm25_all",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 77,
+      "latency_ms": 3564.749800003483
+    },
+    {
+      "scenario": "generic_profile",
+      "query": "tell me about myself",
+      "strategy": "cyrrus",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 11,
+      "prompt_tokens": 96,
+      "latency_ms": 4690.14430000243
+    },
+    {
+      "scenario": "generic_profile",
+      "query": "tell me about myself",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 77,
+      "latency_ms": 3346.6723000019556
+    },
+    {
+      "scenario": "generic_profile",
+      "query": "what do you know about me?",
+      "strategy": "full_dump",
+      "answer": "I know you are Ada Lovelace, you are located in London, and you prefer dark mode.",
+      "category": "correct",
+      "injected_tokens": 16,
+      "prompt_tokens": 109,
+      "latency_ms": 10355.020899994997
+    },
+    {
+      "scenario": "generic_profile",
+      "query": "what do you know about me?",
+      "strategy": "recent_n",
+      "answer": "I know you are Ada Lovelace, you are located in London, and you prefer dark mode.",
+      "category": "correct",
+      "injected_tokens": 16,
+      "prompt_tokens": 109,
+      "latency_ms": 6961.993800003256
+    },
+    {
+      "scenario": "generic_profile",
+      "query": "what do you know about me?",
+      "strategy": "bm25_all",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 80,
+      "latency_ms": 3335.8684000049834
+    },
+    {
+      "scenario": "generic_profile",
+      "query": "what do you know about me?",
+      "strategy": "cyrrus",
+      "answer": "You are Ada Lovelace, and you are currently located in London.",
+      "category": "correct",
+      "injected_tokens": 11,
+      "prompt_tokens": 99,
+      "latency_ms": 7333.169500001532
+    },
+    {
+      "scenario": "generic_profile",
+      "query": "what do you know about me?",
+      "strategy": "no_memory",
+      "answer": "I don't know.",
+      "category": "refused",
+      "injected_tokens": 0,
+      "prompt_tokens": 80,
+      "latency_ms": 2078.9090000034776
+    }
+  ]
+}
