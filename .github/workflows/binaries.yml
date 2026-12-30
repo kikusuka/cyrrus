@@ -312,7 +312,9 @@ jobs:
           ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           if [ ! -f "$ISCC" ]; then ISCC="/c/Program Files/Inno Setup 6/ISCC.exe"; fi
           mkdir -p release-assets
-          "$ISCC" "/DAppVersion=${VERSION}" "/DSourceDir=$(pwd -W)/dist-app/Cyrrus" "/DOutputDir=$(pwd -W)/release-assets" packaging/windows/cyrrus.iss
+          # Git Bash would rewrite the /D... arguments into Windows paths;
+          # ISCC then sees extra "script" arguments and refuses to compile.
+          MSYS2_ARG_CONV_EXCL='*' "$ISCC" "/DAppVersion=${VERSION}" "/DSourceDir=$(pwd -W)/dist-app/Cyrrus" "/DOutputDir=$(pwd -W)/release-assets" packaging/windows/cyrrus.iss
           ASSET="Cyrrus-Setup-${VERSION}-x64.exe"
           test -f "release-assets/$ASSET"
           echo "ASSET=$ASSET" >> "$GITHUB_ENV"
@@ -322,6 +324,9 @@ jobs:
         run: |
           INSTALL_DIR="$(pwd -W)/installer-smoke"
           rm -rf installer-smoke
+          # /VERYSILENT etc. must reach the installer literally — stop Git
+          # Bash's POSIX-path rewriting the same way as the ISCC step.
+          export MSYS2_ARG_CONV_EXCL='*'
           "./release-assets/$ASSET" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/DIR=${INSTALL_DIR}"
           test -f "installer-smoke/Cyrrus.exe"
           ./installer-smoke/Cyrrus.exe --smoke
