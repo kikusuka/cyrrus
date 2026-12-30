@@ -1003,8 +1003,10 @@ trust items are done except M5.7. What remains is mostly outside this branch:
    measured ceiling so far.
 4. **M3.2 leftovers:** embeddings stay opt-in at the measured 0.60 default;
    unmeasured: non-English paraphrases.
-5. **M3.3 leftover:** decide whether profile keys get a Settings UI (currently
-   config-file only).
+5. ~~**M3.3 leftover:** profile keys Settings UI~~ — **done** (`f1031d1`):
+   `memory.profile_keys` round-trips through `GET/PUT /settings`, applies to
+   the live vault, and has a comma-separated field in Settings → Memory
+   (empty = defaults, `off` = disabled).
 6. **Footprint/Pi track:** `footprint_bench.py` now reports RSS on Windows
    (33.9 MB idle / 40.1 MB warm at 1k facts, ~21 ms median per request incl.
    HTTP). Still needs a Raspberry Pi run before the "runs on a Pi" claim.
